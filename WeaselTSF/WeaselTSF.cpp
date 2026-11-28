@@ -173,7 +173,7 @@ ExitError:
 
 STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   std::wstring _ToggleImeOnOpenClose{};
-  RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+  RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Nova",
                     L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
   _isToOpenClose = (_ToggleImeOnOpenClose == L"yes");
   if (m_client.Echo()) {
@@ -242,8 +242,11 @@ bool WeaselTSF::_EnsureServerConnected() {
     _Reconnect();
     retry++;
     if (retry >= 6) {
-      HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerExclusiveMutex");
-      const auto count_server_process = []() -> int {
+      HANDLE hMutex = CreateMutex(NULL, TRUE, L"NovaDeployerExclusiveMutex");
+      // 只数 Nova 安装目录里的 NovaServer.exe。服务改名是因为小狼毫的 TSF
+      // 只看进程名 WeaselServer.exe：同名时它以为自己的服务在跑，就不拉起了。
+      const std::wstring own_server = _GetRootDir() + L"\\NovaServer.exe";
+      const auto count_server_process = [&own_server]() -> int {
         int count = 0;
         HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (snap == INVALID_HANDLE_VALUE)
@@ -252,8 +255,18 @@ bool WeaselTSF::_EnsureServerConnected() {
         pe.dwSize = sizeof(pe);
         if (Process32First(snap, &pe)) {
           do {
-            if (_wcsicmp(pe.szExeFile, L"WeaselServer.exe") == 0)
+            if (_wcsicmp(pe.szExeFile, L"NovaServer.exe") != 0)
+              continue;
+            HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+                                      pe.th32ProcessID);
+            if (!proc)
+              continue;
+            WCHAR image[MAX_PATH] = {0};
+            DWORD size = _countof(image);
+            if (QueryFullProcessImageNameW(proc, 0, image, &size) &&
+                _wcsicmp(image, own_server.c_str()) == 0)
               count++;
+            CloseHandle(proc);
           } while (Process32Next(snap, &pe));
         }
         CloseHandle(snap);

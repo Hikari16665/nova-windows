@@ -2,7 +2,9 @@
 ; 和小狼毫原来的 install.nsi 的区别：
 ; - 只装 x64（Windows 10 及以上），装到 Program Files\Nova\nova-<版本>。
 ; - 只带 Nova 方案。方案、Lua、GPT-2 模型和预编译好的词库都在 nova-data\，装进 data\。
-; - 多一页「选择输入方式」，写进 HKCU\Software\Rime\Weasel\NovaLayout（见 include/NovaOptions.h）。
+; - 多一页「选择输入方式」，写进 HKCU\Software\Nova\NovaLayout（见 include/NovaOptions.h）。
+; - 1.0.5 起和小狼毫完全分开：TSF CLSID、注册表键（Software\Nova）、用户目录（%APPDATA%\Nova）、
+;   System32 里的 nova.dll、IPC 管道名都是自己的，装 Nova 不再动小狼毫，两者可以同时装。
 ; - 不弹小狼毫的方案设置窗口，不检查更新。
 !include FileFunc.nsh
 !include LogicLib.nsh
@@ -19,8 +21,11 @@ Unicode true
 
 !define NOVA_ROOT "$INSTDIR\nova-${NOVA_VERSION}"
 !define REG_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Nova"
-; 小狼毫的程序仍按这个键找安装位置、用户目录，不改。
-!define WEASEL_KEY "Software\Rime\Weasel"
+; Nova 自己的注册表键（见 include/WeaselConstants.h）。
+!define WEASEL_KEY "Software\Nova"
+; 1.0.3 及以前的 Nova 和小狼毫共用这个键；升级时只从这里迁移，不删。
+!define LEGACY_KEY "Software\Rime\Weasel"
+!define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
 Name "Nova 星语 ${NOVA_VERSION}"
 OutFile "archives\Nova-${NOVA_VERSION}-installer.exe"
@@ -47,7 +52,7 @@ Var RadioQuanpin
 Var OldRoot
 
 !define MUI_WELCOMEPAGE_TITLE "安装 Nova 星语 ${NOVA_VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Nova 星语是整句输入法，用一个小型语言模型从整句上下文里挑字。$\r$\n$\r$\n安装需要约 300 MB 空间。如果装过小狼毫，安装程序会先把它移除，你的用户词库和设置文件保留不动。"
+!define MUI_WELCOMEPAGE_TEXT "Nova 星语是整句输入法，用一个小型语言模型从整句上下文里挑字。$\r$\n$\r$\n安装需要约 300 MB 空间。Nova 星语和小狼毫互不影响，可以同时装。从旧版 Nova 升级时，学到的词和设置会自动带过来。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "LICENSE.txt"
 Page custom LayoutPage LayoutLeave
@@ -73,6 +78,9 @@ Function .onInit
   ${EndIf}
   ; 上次选的输入方式；没有就是自然码。静默安装（/S）直接沿用。
   ReadRegStr $Layout HKCU "${WEASEL_KEY}" "NovaLayout"
+  ${If} $Layout == ""
+    ReadRegStr $Layout HKCU "${LEGACY_KEY}" "NovaLayout"  ; 1.0.3 及以前
+  ${EndIf}
   ${If} $Layout == ""
     StrCpy $Layout "zrm"
   ${EndIf}
@@ -132,32 +140,105 @@ Function LayoutLeave
   ${EndIf}
 FunctionEnd
 
-; 停掉旧的服务，删掉旧程序（小狼毫或旧版 Nova）。用户目录（%APPDATA%\Rime）不动。
-; 输入法的 TSF 注册保留，免得 Windows 趁空档塞一个默认输入法进来；新的 WeaselSetup 会重新注册。
+; 旧版 Nova（1.0.3 及以前）借用了小狼毫的身份：CLSID、Software\Rime\Weasel、%APPDATA%\Rime、
+; System32\weasel.dll。只有 WeaselRoot 里确实是 Nova（有 nova.schema.yaml）时才动它，
+; 真小狼毫的安装、注册表、用户目录一律不碰。
+Function RemoveLegacyNova
+  ReadRegStr $OldRoot HKLM "${LEGACY_KEY}" "WeaselRoot"
+  ${If} $OldRoot == ""
+  ${OrIfNot} ${FileExists} "$OldRoot\data\nova.schema.yaml"
+    Return
+  ${EndIf}
+  DetailPrint "移除旧版 Nova：$OldRoot"
+  ExecWait '"$OldRoot\WeaselServer.exe" /quit'
+  Sleep 800
+  ; 旧版自己的 WeaselSetup 注销旧 CLSID、删 System32\weasel.dll 和 HKLM\Software\Rime\Weasel。
+  ${If} ${FileExists} "$OldRoot\WeaselSetup.exe"
+    ExecWait '"$OldRoot\WeaselSetup.exe" /u'
+  ${EndIf}
+  StrCpy $0 "$INSTDIR\nova-${NOVA_VERSION}"
+  ${If} $OldRoot != $0
+    RMDir /r /REBOOTOK "$OldRoot"
+  ${EndIf}
+  SetRegView 64
+  ReadRegStr $1 HKLM "${RUN_KEY}" "WeaselServer"
+  StrCpy $2 $OldRoot
+  ${If} $1 == "$2\WeaselServer.exe"
+    DeleteRegValue HKLM "${RUN_KEY}" "WeaselServer"
+  ${EndIf}
+  SetRegView 32
+FunctionEnd
+
+; 第一次装新版时，把旧版 Nova 的设置和学到的词搬过来。旧的原样留着。
+; 用户目录只搬 Nova 自己的东西（*.userdb、nova*、build\nova*），
+; 不搬 default.custom.yaml 之类：那里可能是别的方案的配置（见 nova-windows#3）。
+Function MigrateLegacy
+  ReadRegStr $0 HKCU "${WEASEL_KEY}" "NovaLayout"
+  ReadRegStr $1 HKCU "${LEGACY_KEY}" "NovaLayout"
+  ${If} $0 != ""
+  ${OrIf} $1 == ""
+    Return
+  ${EndIf}
+  DetailPrint "迁移旧版 Nova 的设置"
+  StrCpy $2 0
+  loop:
+    EnumRegValue $3 HKCU "${LEGACY_KEY}" $2
+    StrCmp $3 "" done
+    IntOp $2 $2 + 1
+    StrCmp $3 "RimeUserDir" loop
+    ClearErrors
+    ReadRegStr $4 HKCU "${LEGACY_KEY}" $3
+    ${IfNot} ${Errors}
+      WriteRegStr HKCU "${WEASEL_KEY}" $3 $4
+      Goto loop
+    ${EndIf}
+    ClearErrors
+    ReadRegDWORD $4 HKCU "${LEGACY_KEY}" $3
+    ${IfNot} ${Errors}
+      WriteRegDWORD HKCU "${WEASEL_KEY}" $3 $4
+    ${EndIf}
+    Goto loop
+  done:
+
+  ${If} ${FileExists} "$APPDATA\Nova\*.*"
+  ${OrIfNot} ${FileExists} "$APPDATA\Rime\*.*"
+    Return
+  ${EndIf}
+  DetailPrint "迁移用户词库：$APPDATA\Rime → $APPDATA\Nova"
+  CreateDirectory "$APPDATA\Nova\build"
+  CopyFiles /SILENT "$APPDATA\Rime\*.userdb" "$APPDATA\Nova"
+  CopyFiles /SILENT "$APPDATA\Rime\nova*" "$APPDATA\Nova"
+  CopyFiles /SILENT "$APPDATA\Rime\build\nova*" "$APPDATA\Nova\build"
+FunctionEnd
+
+; 停掉正在跑的 Nova，删掉上一个版本的程序目录。
 Function RemoveOld
   ReadRegStr $OldRoot HKLM "${WEASEL_KEY}" "WeaselRoot"
   ${If} $OldRoot != ""
-  ${AndIf} ${FileExists} "$OldRoot\WeaselServer.exe"
+  ${AndIf} ${FileExists} "$OldRoot\weasel.dll"
     DetailPrint "移除旧版本：$OldRoot"
-    ExecWait '"$OldRoot\WeaselServer.exe" /quit'
+    ; 服务进程以前叫 WeaselServer.exe，后来改名 NovaServer.exe（和小狼毫同名会让小狼毫不拉起自己的服务）。
+    ${If} ${FileExists} "$OldRoot\NovaServer.exe"
+      ExecWait '"$OldRoot\NovaServer.exe" /quit'
+    ${EndIf}
+    ${If} ${FileExists} "$OldRoot\WeaselServer.exe"
+      ExecWait '"$OldRoot\WeaselServer.exe" /quit'
+    ${EndIf}
     Sleep 800
+    ; 同版本原地覆盖时旧名字的文件不会被冲掉，得删；/quit 是异步的，要等进程退出后再删。
+    Delete /REBOOTOK "$OldRoot\WeaselServer.exe"
     ; 同一版本重装就原地覆盖：正在被程序加载的 weasel*.dll 删不掉。
     StrCpy $0 "$INSTDIR\nova-${NOVA_VERSION}"
     ${If} $OldRoot != $0
       RMDir /r /REBOOTOK "$OldRoot"
     ${EndIf}
   ${EndIf}
-  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weasel"
-  SetShellVarContext all
-  RMDir /r "$SMPROGRAMS\小狼毫输入法"
-  RMDir /r "$SMPROGRAMS\小狼毫輸入法"
-  SetRegView 64
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "WeaselServer"
-  SetRegView 32
 FunctionEnd
 
 Section "Nova"
   SectionIn RO
+  Call MigrateLegacy
+  Call RemoveLegacyNova
   Call RemoveOld
 
   WriteRegStr HKLM "${WEASEL_KEY}" "InstallDir" "$INSTDIR"
@@ -173,7 +254,7 @@ Section "Nova"
   File "weasel.dll"
   File "weaselx64.dll"
   File "WeaselDeployer.exe"
-  File "WeaselServer.exe"
+  File "NovaServer.exe"
   File "WeaselSetup.exe"
   File "WeaselLanguageProfile.ps1"
   File "rime.dll"
@@ -188,7 +269,7 @@ Section "Nova"
   ExecWait '"$INSTDIR\WeaselSetup.exe" /s'
 
   WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayName" "Nova 星语输入法"
-  WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayIcon" '"$INSTDIR\WeaselServer.exe"'
+  WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayIcon" '"$INSTDIR\NovaServer.exe"'
   WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayVersion" "${NOVA_VERSION}"
   WriteRegStr HKLM "${REG_UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKLM "${REG_UNINST_KEY}" "Publisher" "nova-ime"
@@ -201,15 +282,15 @@ Section "Nova"
   ExecWait '"$INSTDIR\WeaselDeployer.exe" /deploy'
 
   SetRegView 64
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "WeaselServer" "$INSTDIR\WeaselServer.exe"
+  WriteRegStr HKLM "${RUN_KEY}" "NovaServer" "$INSTDIR\NovaServer.exe"
   SetRegView 32
-  Exec "$INSTDIR\WeaselServer.exe"
+  Exec "$INSTDIR\NovaServer.exe"
 
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\Nova 星语"
   CreateShortCut "$SMPROGRAMS\Nova 星语\设置.lnk" "$INSTDIR\WeaselDeployer.exe" "/nova" "$INSTDIR\WeaselDeployer.exe" 0
   CreateShortCut "$SMPROGRAMS\Nova 星语\使用说明.lnk" "$INSTDIR\data\help.html"
-  CreateShortCut "$SMPROGRAMS\Nova 星语\设置文件夹.lnk" "$INSTDIR\WeaselServer.exe" "/userdir" "$SYSDIR\shell32.dll" 126
+  CreateShortCut "$SMPROGRAMS\Nova 星语\设置文件夹.lnk" "$INSTDIR\NovaServer.exe" "/userdir" "$SYSDIR\shell32.dll" 126
   CreateShortCut "$SMPROGRAMS\Nova 星语\重新加载设置.lnk" "$INSTDIR\WeaselDeployer.exe" "/deploy" "$SYSDIR\shell32.dll" 144
   CreateShortCut "$SMPROGRAMS\Nova 星语\卸载 Nova 星语.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
 SectionEnd
@@ -217,13 +298,13 @@ SectionEnd
 ;--------------------------------
 
 Section "Uninstall"
-  ExecWait '"$INSTDIR\WeaselServer.exe" /quit'
+  ExecWait '"$INSTDIR\NovaServer.exe" /quit'
   ExecWait '"$INSTDIR\WeaselSetup.exe" /u'
 
-  DeleteRegKey HKLM "Software\Rime"
+  DeleteRegKey HKLM "${WEASEL_KEY}"
   DeleteRegKey HKLM "${REG_UNINST_KEY}"
   SetRegView 64
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "WeaselServer"
+  DeleteRegValue HKLM "${RUN_KEY}" "NovaServer"
   SetRegView 32
 
   SetOutPath $TEMP

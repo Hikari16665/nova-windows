@@ -4,7 +4,7 @@
 # 程序在一台 Windows 上编（NOVA_WIN_HOST，ssh 登录）。那台机器的编译环境用 nova/win-setup/setup.bat 从零搭，
 # 依赖版本全部写死在 nova/win-setup/versions.bat。Nova 的数据取自 nova-macos 编好的 app，安装包用 Homebrew 的 makensis 打。
 #
-#   NOVA_VERSION=1.0.3 nova/package.sh            编译、取回、打包
+#   NOVA_VERSION=1.0.5 nova/package.sh            编译、取回、打包
 #   NOVA_SKIP_BUILD=1 nova/package.sh             只重新打包（程序用上次取回的）
 #
 # 步骤：
@@ -19,8 +19,8 @@
 #   4. makensis output/nova.nsi。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${NOVA_VERSION:-1.0.3}"
-HOST="${NOVA_WIN_HOST:-192.168.1.101}"
+VERSION="${NOVA_VERSION:-1.0.5}"
+HOST="${NOVA_WIN_HOST:-192.168.1.3}"
 WUSER="${NOVA_WIN_USER:-oliver}"
 MACOS="${NOVA_MACOS_DIR:-../nova-macos}"
 SS="$MACOS/build-release/Build/Products/Release/Squirrel.app/Contents/SharedSupport"
@@ -60,7 +60,7 @@ if [ -z "${NOVA_SKIP_BUILD:-}" ]; then
   echo "$out" | grep -q "BUILD_OK" || { echo "编译失败，日志在 Windows 的 C:\\nova\\build-*.log"; exit 1; }
 
   echo "== 取回程序"
-  for f in weasel.dll weaselx64.dll WeaselServer.exe WeaselDeployer.exe WeaselSetup.exe WeaselLanguageProfile.ps1 \
+  for f in weasel.dll weaselx64.dll NovaServer.exe WeaselDeployer.exe WeaselSetup.exe WeaselLanguageProfile.ps1 \
            start_service.bat stop_service.bat; do
     wget_ "C:/nova/nova-windows/output/$f" output/
     [ -f "output/$f" ] || { echo "没取到 $f"; exit 1; }

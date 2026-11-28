@@ -28,7 +28,7 @@ namespace nova_theme {
 
 namespace fs = std::filesystem;
 
-constexpr wchar_t kRegKey[] = L"Software\\Rime\\Weasel";
+constexpr wchar_t kRegKey[] = L"Software\\Nova";
 constexpr wchar_t kAuto[] = L"auto";
 
 inline std::wstring reg_string(HKEY root, const wchar_t* name, DWORD flags = 0) {
@@ -102,7 +102,7 @@ inline fs::path user_dir() {
   std::wstring dir = reg_string(HKEY_CURRENT_USER, L"RimeUserDir");
   if (dir.empty()) {
     wchar_t buf[MAX_PATH] = {0};
-    ExpandEnvironmentStringsW(L"%AppData%\\Rime", buf, MAX_PATH);
+    ExpandEnvironmentStringsW(L"%AppData%\\Nova", buf, MAX_PATH);
     dir = buf;
   }
   return fs::path(dir) / L"nova_themes";

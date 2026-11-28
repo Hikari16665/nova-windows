@@ -265,7 +265,7 @@ bool Builder::reload() {
 }
 
 bool Builder::maintain(const std::function<bool()>& swap) {
-  HANDLE mutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
+  HANDLE mutex = CreateMutex(NULL, TRUE, L"NovaDeployerMutex");
   if (!mutex)
     return fail(L"无法开始部署。");
   if (GetLastError() == ERROR_ALREADY_EXISTS) {
