@@ -9,7 +9,8 @@ app_options:
   conhost.exe:
     ascii_mode: true
 
-show_notifications: true
+# Nova: 中/英/全 shows on the tray icon, not next to the caret.
+show_notifications: false
 # how long a period notifications shows
 show_notifications_time: 1200
 # use global ascii status

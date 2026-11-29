@@ -532,6 +532,12 @@ void RimeWithWeaselHandler::OnNotify(void* context_object,
       reinterpret_cast<RimeWithWeaselHandler*>(context_object);
   if (!self || !message_type || !message_value)
     return;
+  // Nova 的 Lua 每次按键、失焦都会改 nova_* 属性，rime 对每次改动都发
+  // "property" 通知。这类通知不是给用户看的：当成消息会弹出中英提示，
+  // 而且用的是上一个窗口的状态和位置（#6）；还会盖掉同一次按键里真正的
+  // ascii_mode 切换通知。直接忽略。
+  if (!strcmp(message_type, "property"))
+    return;
   std::lock_guard<std::mutex> lock(m_notifier_mutex);
   m_message_type = message_type;
   m_message_value = message_value;

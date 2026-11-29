@@ -6,9 +6,11 @@
 #include <resource.h>
 #include <NovaOptions.h>
 
-static UINT mode_icon[] = {IDI_ZH, IDI_ZH, IDI_EN, IDI_RELOAD};
+static UINT mode_icon[] = {IDI_ZH, IDI_ZH, IDI_EN, IDI_RELOAD, IDI_FULL_SHAPE};
 static const WCHAR* mode_label[] = {NULL, /*L"中文"*/ NULL, /*L"西文"*/ NULL,
-                                    L"Under maintenance"};
+                                    L"Under maintenance", NULL};
+// Nova shows 中/英/全 on the tray icon instead of a tip next to the caret.
+static const WCHAR* mode_tip[] = {L"", L" · 中文", L" · 英文", L"", L" · 中文 · 全角"};
 
 WeaselTrayIcon::WeaselTrayIcon(weasel::UI& ui)
     : m_style(ui.style()),
@@ -94,6 +96,7 @@ void WeaselTrayIcon::Refresh(const WeaselTrayIconState& state) {
   }
   WeaselTrayMode mode = state.disabled     ? DISABLED
                         : state.ascii_mode ? ASCII
+                        : state.full_shape ? FULL
                                            : ZHUNG;
   /* change icon, when
           1,mode changed
@@ -122,6 +125,7 @@ void WeaselTrayIcon::Refresh(const WeaselTrayIconState& state) {
         SetIcon(m_schema_zhung_icon.c_str());
     } else
       SetIcon(mode_icon[mode]);
+    SetTooltipText((get_weasel_ime_name() + mode_tip[mode]).c_str());
 
     if (mode_label[mode] && m_disabled == false) {
       CString info;
