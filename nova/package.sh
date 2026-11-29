@@ -85,5 +85,7 @@ echo "数据 $(du -sh "$D" | cut -f1)"
 
 echo "== 打包"
 mkdir -p output/archives
-(cd output && makensis -V2 -DNOVA_VERSION="$VERSION" nova.nsi)
+# 版本信息要四段：1.0.5 -> 1.0.5.0，1.0.5.1 不变
+VI_VERSION="$(echo "$VERSION.0.0.0" | cut -d. -f1-4)"
+(cd output && makensis -V2 -DNOVA_VERSION="$VERSION" -DNOVA_VI_VERSION="$VI_VERSION" nova.nsi)
 ls -la "output/archives/Nova-$VERSION-installer.exe"

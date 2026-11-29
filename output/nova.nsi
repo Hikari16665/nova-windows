@@ -31,7 +31,11 @@ Name "Nova 星语 ${NOVA_VERSION}"
 OutFile "archives\Nova-${NOVA_VERSION}-installer.exe"
 InstallDir "$PROGRAMFILES64\Nova"
 
-VIProductVersion "${NOVA_VERSION}.0"
+; VIProductVersion 必须是四段（x.x.x.x）；package.sh 按 NOVA_VERSION 补齐后传进来
+!ifndef NOVA_VI_VERSION
+!define NOVA_VI_VERSION "${NOVA_VERSION}.0"
+!endif
+VIProductVersion "${NOVA_VI_VERSION}"
 VIAddVersionKey /LANG=2052 "CompanyName" "nova-ime"
 VIAddVersionKey /LANG=2052 "ProductName" "Nova 星语"
 VIAddVersionKey /LANG=2052 "FileDescription" "Nova 星语输入法安装程序"
