@@ -340,10 +340,11 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
   return (BOOL)handled;
 }
 
-// 全拼正在输入（有编码、不是英文模式）。
+// 全拼或别家双拼正在输入（有编码、不是英文模式）。这几种输入在 rime 里都换成了自然码，
+// 上屏要用 nova_qp_raw（小鹤 will 在引擎里是 widl，nova-macos#9）。
 bool RimeWithWeaselHandler::_NovaQuanpinComposing(RimeSessionId session_id) {
   const char* input = rime_api->get_input(session_id);
-  return input && *input && rime_api->get_option(session_id, "quanpin") &&
+  return input && *input && !rime_api->get_option(session_id, "zrm") &&
          !rime_api->get_option(session_id, "ascii_mode");
 }
 
