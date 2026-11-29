@@ -249,11 +249,13 @@ bool NovaRenderer::BuildContent(IDWriteFactory* dwrite,
   d.face = face;
   d.mono = mono;
   d.source = view;
-  // The letters row is only laid out next to word blocks; with no blocks,
-  // no candidates and no preedit there is nothing to draw but the empty card
-  // (a small dark dot after the first letter), so show nothing.
+  // The letters row is laid out next to word blocks, or alone for a single
+  // letter (no blocks yet). With no blocks, no candidates, no preedit and no
+  // letters there is nothing to draw but the empty card (a small dark dot
+  // after the first letter), so show nothing.
   if (view->block_count == 0 && view->candidate_count == 0 &&
-      (!view->preedit || !*view->preedit)) {
+      (!view->preedit || !*view->preedit) &&
+      (!view->letters || !*view->letters)) {
     Reset();
     return false;
   }

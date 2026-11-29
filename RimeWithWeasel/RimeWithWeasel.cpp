@@ -312,6 +312,12 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
       if (pair.second.session_id)
         _ApplyNovaOptions(pair.second.session_id);
   }
+  if (_NovaLeftShift(keyEvent, session_id)) {
+    _Respond(ipc_id, eat);
+    _UpdateUI(ipc_id);
+    m_active_session = ipc_id;
+    return TRUE;
+  }
   Bool handled = rime_api->process_key(session_id, keyEvent.keycode,
                                        expand_ibus_modifier(keyEvent.mask));
   // vim_mode when keydown only
@@ -334,8 +340,62 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
   return (BOOL)handled;
 }
 
+// 全拼正在输入（有编码、不是英文模式）。
+bool RimeWithWeaselHandler::_NovaQuanpinComposing(RimeSessionId session_id) {
+  const char* input = rime_api->get_input(session_id);
+  return input && *input && rime_api->get_option(session_id, "quanpin") &&
+         !rime_api->get_option(session_id, "ascii_mode");
+}
+
+// 返回 true 表示这个键由 Nova 处理完了，不再交给 rime。
+// 只接管左 Shift；右 Shift 仍走 ascii_composer 的 commit_text。
+// 按住超过 500ms，或按住期间按了别的键，松开时不切英文（和 ascii_composer 一样）。
+// 连击输入开着时 Shift 参与组合键，不接管。双拼不接管。
+bool RimeWithWeaselHandler::_NovaLeftShift(const KeyEvent& keyEvent,
+                                           RimeSessionId session_id) {
+  const bool release = (keyEvent.mask & ibus::Modifier::RELEASE_MASK) != 0;
+  if (keyEvent.keycode != ibus::Keycode::Shift_L) {
+    if (m_nova_lshift_time)
+      m_nova_lshift_used = true;
+    return false;
+  }
+  if (!release) {
+    if (m_nova_lshift_time)  // 按住不放时系统重复发的按下
+      return true;
+    if (!_NovaQuanpinComposing(session_id) ||
+        rime_api->get_option(session_id, "_chord_typing"))
+      return false;
+    m_nova_lshift_time = GetTickCount64();
+    m_nova_lshift_used = false;
+    return true;
+  }
+  if (!m_nova_lshift_time)
+    return false;
+  const ULONGLONG held = GetTickCount64() - m_nova_lshift_time;
+  const bool used = m_nova_lshift_used;
+  m_nova_lshift_time = 0;
+  m_nova_lshift_used = false;
+  if (!used && held < 500) {
+    if (_NovaQuanpinComposing(session_id)) {
+      char raw[4096] = {0};
+      std::string text;
+      if (rime_api->get_property(session_id, "nova_qp_raw", raw, sizeof(raw)) &&
+          raw[sizeof(raw) - 1] == 0)
+        text = raw;
+      if (text.empty())
+        text = rime_api->get_input(session_id);
+      m_nova_pending_commit += text;
+      rime_api->clear_composition(session_id);
+    }
+    rime_api->set_option(session_id, "ascii_mode", True);
+  }
+  return true;
+}
+
 void RimeWithWeaselHandler::CommitComposition(WeaselSessionId ipc_id) {
   DLOG(INFO) << "Commit composition: ipc_id = " << ipc_id;
+  m_nova_lshift_time = 0;
+  m_nova_lshift_used = false;
   if (m_disabled)
     return;
   rime_api->commit_composition(to_session_id(ipc_id));
@@ -433,6 +493,8 @@ void RimeWithWeaselHandler::FocusIn(DWORD client_caps, WeaselSessionId ipc_id) {
 
 void RimeWithWeaselHandler::FocusOut(DWORD param, WeaselSessionId ipc_id) {
   DLOG(INFO) << "Focus out: ipc_id = " << ipc_id;
+  m_nova_lshift_time = 0;
+  m_nova_lshift_used = false;
   if (m_ui)
     m_ui->Hide();
   m_active_session = 0;
@@ -841,12 +903,17 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
 
   SessionStatus& session_status = get_session_status(ipc_id);
   RimeSessionId session_id = session_status.session_id;
+  std::string commit_text;
+  commit_text.swap(m_nova_pending_commit);
   RIME_STRUCT(RimeCommit, commit);
   if (rime_api->get_commit(session_id, &commit)) {
-    actions.push_back("commit");
-    std::wstring commit_text_w = escape_string(u8tow(commit.text));
-    body.append(L"commit=").append(commit_text_w).append(L"\n");
+    commit_text += commit.text;
     rime_api->free_commit(&commit);
+  }
+  if (!commit_text.empty()) {
+    actions.push_back("commit");
+    std::wstring commit_text_w = escape_string(u8tow(commit_text.c_str()));
+    body.append(L"commit=").append(commit_text_w).append(L"\n");
   }
 
   bool is_composing = false;

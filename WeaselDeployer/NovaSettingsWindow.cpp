@@ -24,7 +24,7 @@ constexpr UINT_PTR kTimer = 1;
 enum : int {
   IDC_TAB = 100,
   IDC_LAYOUT = 110,   // 110…114，顺序同 nova::kLayouts
-  IDC_TOGGLE = 120,   // 120…121，顺序同 nova::kToggles
+  IDC_TOGGLE = 120,   // 120…127，顺序同 nova::kToggles
   IDC_AUX = 130,      // 130…132，顺序同 nova_aux::kSchemes
   IDC_OPEN_DIR = 140,
   IDC_RELOAD = 141,
@@ -247,13 +247,30 @@ void build() {
         x, top + 32 + 5 * 28 + 12, w, 40);
 
   // 选项
-  const wchar_t* toggle_names[] = {L"全角字符", L"中文状态下用英文标点"};
-  for (size_t i = 0; i < std::size(nova::kToggles); ++i)
-    g->toggles[i] =
-        add(kOptionsPage, L"BUTTON", toggle_names[i],
-            BS_AUTOCHECKBOX | WS_TABSTOP, x, top + (int)i * 28, 300, 24,
-            IDC_TOGGLE + (int)i);
-  int y = top + 2 * 28 + 16;
+  // 前两个是通用开关，后面是全拼专用（全拼补全、模糊音），中间加一行小标题。
+  const wchar_t* toggle_names[] = {
+      L"全角字符",
+      L"中文状态下用英文标点",
+      L"全拼补全：没打完也出候选",
+      L"模糊音：平翘舌（zh/z、ch/c、sh/s）",
+      L"模糊音：前后鼻音（an/ang、en/eng、in/ing、ian/iang、uan/uang）",
+      L"模糊音：n/l",
+      L"模糊音：f/h",
+      L"模糊音：r/l"};
+  static_assert(std::size(toggle_names) == std::size(nova::kToggles));
+  int y = top;
+  for (size_t i = 0; i < std::size(nova::kToggles); ++i) {
+    if (i == 2) {
+      y += 6;
+      label(kOptionsPage, L"全拼（只在全拼下生效，默认关）", x, y, w, 20, true);
+      y += 24;
+    }
+    g->toggles[i] = add(kOptionsPage, L"BUTTON", toggle_names[i],
+                        BS_AUTOCHECKBOX | WS_TABSTOP, x + (i >= 2 ? 8 : 0), y,
+                        w - 8, 24, IDC_TOGGLE + (int)i);
+    y += 26;
+  }
+  y += 12;
   label(kOptionsPage, L"辅助码", x, y, w, 20, true);
   label(kOptionsPage,
         L"打完拼音后，按住 Shift 打两个大写字母，按字形筛字。"
@@ -415,7 +432,7 @@ int ShowNovaSettings() {
   lf.lfWeight = FW_BOLD;
   g->bold = CreateFontIndirectW(&lf);
 
-  RECT r = {0, 0, g->px(540), g->px(480)};
+  RECT r = {0, 0, g->px(540), g->px(640)};
   const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
   AdjustWindowRectEx(&r, style, FALSE, 0);
   g->hwnd = CreateWindowExW(0, kClass, L"Nova 星语 设置", style, CW_USEDEFAULT,

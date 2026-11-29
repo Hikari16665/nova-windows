@@ -1,5 +1,5 @@
 #pragma once
-// Nova 的输入方式和两个开关。存在 HKCU\Software\Rime\Weasel 下，安装器写初值，
+// Nova 的输入方式和开关（全角、英文标点、全拼补全、模糊音）。存在 HKCU\Software\Nova 下，安装器写初值，
 // 托盘菜单和语言栏菜单改它；WeaselServer 每建一个会话就把它设给 Rime（RimeWithWeasel.cpp）。
 // 对应 Mac 版 sources/NovaSettings.swift 里的 NovaOptions。
 //
@@ -34,6 +34,13 @@ struct Toggle {
 inline const Toggle kToggles[] = {
     {ID_NOVA_FULL_SHAPE, "full_shape", L"NovaFullShape"},
     {ID_NOVA_ASCII_PUNCT, "ascii_punct", L"NovaAsciiPunct"},
+    // 全拼补全和模糊音只在全拼下生效，都默认关（没设过就是关）。和 Mac 版 NovaOptions.toggles 同名。
+    {ID_NOVA_QUANPIN_PARTIAL, "quanpin_partial", L"NovaQuanpinPartial"},
+    {ID_NOVA_FUZZY_ZCS, "fuzzy_zcs", L"NovaFuzzyZcs"},
+    {ID_NOVA_FUZZY_NASAL, "fuzzy_nasal", L"NovaFuzzyNasal"},
+    {ID_NOVA_FUZZY_NL, "fuzzy_nl", L"NovaFuzzyNl"},
+    {ID_NOVA_FUZZY_FH, "fuzzy_fh", L"NovaFuzzyFh"},
+    {ID_NOVA_FUZZY_RL, "fuzzy_rl", L"NovaFuzzyRl"},
 };
 
 // 没设过（或值不认识）就是自然码。

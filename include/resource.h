@@ -35,6 +35,12 @@
 #define ID_NOVA_FULL_SHAPE              40025
 #define ID_NOVA_ASCII_PUNCT             40026
 #define ID_NOVA_HELP                    40027
+#define ID_NOVA_QUANPIN_PARTIAL         40030
+#define ID_NOVA_FUZZY_ZCS               40031
+#define ID_NOVA_FUZZY_NASAL             40032
+#define ID_NOVA_FUZZY_NL                40033
+#define ID_NOVA_FUZZY_FH                40034
+#define ID_NOVA_FUZZY_RL                40035
 #define ID_NOVA_OPTIONS_CHANGED         40028
 
 // Next default values for new objects

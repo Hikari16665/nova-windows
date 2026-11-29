@@ -135,6 +135,14 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   bool m_global_ascii_mode;
   std::atomic<bool> m_nova_dirty{false};
   void _ApplyNovaOptions(RimeSessionId session_id);
+  // 全拼输入中左 Shift 切英文：先上屏用户实际打的字母（git 不是 yit），和 macOS 的
+  // SquirrelInputController 一致。按下时刻为 0 表示这次左 Shift 没被 Nova 接管。
+  bool _NovaQuanpinComposing(RimeSessionId session_id);
+  bool _NovaLeftShift(const weasel::KeyEvent& keyEvent, RimeSessionId session_id);
+  ULONGLONG m_nova_lshift_time = 0;
+  bool m_nova_lshift_used = false;
+  // 要额外上屏的文字，下一次 _Respond 时排在 rime 的上屏文字前面发给客户端。
+  std::string m_nova_pending_commit;
   int m_show_notifications_time;
   DWORD m_pid;
 };
