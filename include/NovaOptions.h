@@ -5,6 +5,8 @@
 //
 // 输入方式是 nova.schema.yaml 里那组单选开关：zrm flypy mspy sogou quanpin，顺序一致。
 #include <windows.h>
+#include <cstring>
+#include <iterator>
 #include <string>
 #include <resource.h>
 #include <WeaselConstants.h>
@@ -104,6 +106,73 @@ inline void set_reg_string(const wchar_t* name, const std::wstring& value) {
 inline std::wstring aux() {
   const std::wstring v = reg_string(L"NovaAux");
   return (v == L"flypy" || v == L"moqi") ? v : L"zrm";
+}
+
+// 输入中改错的按键：每个动作从几组键里选一组，存在注册表字符串值 NovaKey<动作>，
+// 设给 Rime 的是 kb_<动作>_<预设>（lua/nova_hotkeys.lua），lua 认的预设全都设，选中的为真。
+// 和 Mac 版 NovaOptions.hotkeyActions 对应：Mac 用 Option，Windows 用 Ctrl。
+struct HotkeyPreset {
+  const char* id;
+  const wchar_t* name;
+};
+
+struct HotkeyAction {
+  const char* id;
+  const wchar_t* value_name;
+  const wchar_t* name;
+  const HotkeyPreset* presets;
+  size_t preset_count;
+  const char* fallback;
+  // lua 认的全部预设（包括这里不提供的），没选的都设成假。
+  const char* const* rime_presets;
+  size_t rime_preset_count;
+};
+
+inline const HotkeyPreset kArrowPresets[] = {
+    {"plain", L"← →"}, {"ctrl", L"Ctrl+← →"}, {"shift", L"Shift+← →"}};
+inline const HotkeyPreset kFocusPresets[] = {{"tab", L"Tab / Shift+Tab"},
+                                             {"plain", L"→ / ←"},
+                                             {"ctrl", L"Ctrl+→ / Ctrl+←"},
+                                             {"shift", L"Shift+→ / Shift+←"}};
+inline const HotkeyPreset kResizePresets[] = {
+    {"brackets", L"[ ]"}, {"comma", L", .（不再用 , . 翻页）"}};
+inline const char* const kRimeArrow[] = {"plain", "alt", "ctrl", "shift"};
+inline const char* const kRimeFocus[] = {"tab", "shift", "alt", "ctrl", "plain"};
+inline const char* const kRimeResize[] = {"brackets", "comma", "shift"};
+
+inline const HotkeyAction kHotkeys[] = {
+    {"letter", L"NovaKeyLetter", L"光标逐个字母移动", kArrowPresets,
+     std::size(kArrowPresets), "plain", kRimeArrow, std::size(kRimeArrow)},
+    {"syllable", L"NovaKeySyllable", L"光标按音节跳", kArrowPresets,
+     std::size(kArrowPresets), "ctrl", kRimeArrow, std::size(kRimeArrow)},
+    {"focus", L"NovaKeyFocus", L"换焦点词（往后、往前）", kFocusPresets,
+     std::size(kFocusPresets), "tab", kRimeFocus, std::size(kRimeFocus)},
+    {"resize", L"NovaKeyResize", L"焦点词让出、并进一个字", kResizePresets,
+     std::size(kResizePresets), "brackets", kRimeResize, std::size(kRimeResize)},
+};
+
+// 选中的预设下标；注册表没设过或值不认识就是默认。
+inline size_t hotkey(const HotkeyAction& a) {
+  const std::wstring v = reg_string(a.value_name);
+  for (size_t i = 0; i < a.preset_count; ++i)
+    if (v == std::wstring(a.presets[i].id, a.presets[i].id + strlen(a.presets[i].id)))
+      return i;
+  for (size_t i = 0; i < a.preset_count; ++i)
+    if (strcmp(a.presets[i].id, a.fallback) == 0)
+      return i;
+  return 0;
+}
+
+// 被别的动作占着时返回那个动作，不改。
+inline const HotkeyAction* set_hotkey(const HotkeyAction& a, size_t preset) {
+  if (preset >= a.preset_count)
+    return nullptr;
+  const char* id = a.presets[preset].id;
+  for (const auto& other : kHotkeys)
+    if (&other != &a && strcmp(other.presets[hotkey(other)].id, id) == 0)
+      return &other;
+  set_reg_string(a.value_name, std::wstring(id, id + strlen(id)));
+  return nullptr;
 }
 
 // 菜单命令是 Nova 的选项就改注册表并返回 true。

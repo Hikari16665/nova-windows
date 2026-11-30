@@ -476,6 +476,10 @@ void WeaselPanel::_NovaPerform(int hit_index) {
         m_novaCallback(NOVA_ACT_CURSOR, end);
       break;
     }
+    case NOVA_ACTION_LETTER:
+      // 全拼：按拼音字母放光标，可以落在音节中间
+      m_novaCallback(NOVA_ACT_LETTER, hit.value);
+      break;
     default:
       m_novaCallback(NOVA_ACT_CURSOR, hit.value);
       break;

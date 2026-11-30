@@ -29,6 +29,7 @@ enum : int {
   IDC_OPEN_DIR = 140,
   IDC_RELOAD = 141,
   IDC_OPEN_HELP = 142,
+  IDC_HOTKEY = 150,   // 150…153，顺序同 nova::kHotkeys
 };
 
 enum Page {
@@ -49,6 +50,8 @@ struct Window {
 
   HWND layouts[std::size(nova::kLayouts)] = {};
   HWND toggles[std::size(nova::kToggles)] = {};
+  HWND hotkeys[std::size(nova::kHotkeys)] = {};
+  HWND hotkey_status = NULL;
   HWND aux[nova_aux::kSchemeCount] = {};
   HWND progress = NULL, status = NULL;
   HWND stages[nova_aux::kStageCount] = {};
@@ -115,6 +118,8 @@ void sync_from_registry() {
     Button_SetCheck(g->toggles[i], nova::toggle(nova::kToggles[i])
                                        ? BST_CHECKED
                                        : BST_UNCHECKED);
+  for (size_t i = 0; i < std::size(nova::kHotkeys); ++i)
+    ComboBox_SetCurSel(g->hotkeys[i], (int)nova::hotkey(nova::kHotkeys[i]));
   const std::wstring aux = nova_aux::current();
   for (int i = 0; i < nova_aux::kSchemeCount; ++i)
     Button_SetCheck(g->aux[i], aux == nova_aux::kSchemes[i].id ? BST_CHECKED
@@ -271,6 +276,23 @@ void build() {
                         w - 8, 24, IDC_TOGGLE + (int)i);
     y += 26;
   }
+  // 输入中改错的按键：每个动作一个下拉框，两列。两个动作不能用同一组键，选了被占着的会退回去并提示。
+  y += 8;
+  label(kOptionsPage, L"输入中改错的按键", x, y, w, 20, true);
+  y += 24;
+  for (size_t i = 0; i < std::size(nova::kHotkeys); ++i) {
+    const auto& a = nova::kHotkeys[i];
+    const int cx = x + (int)(i % 2) * 235, cy = y + (int)(i / 2) * 48;
+    label(kOptionsPage, a.name, cx, cy, 225, 18);
+    g->hotkeys[i] = add(kOptionsPage, WC_COMBOBOXW, L"",
+                        CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, cx, cy + 18,
+                        225, 160, IDC_HOTKEY + (int)i);
+    for (size_t k = 0; k < a.preset_count; ++k)
+      ComboBox_AddString(g->hotkeys[i], a.presets[k].name);
+  }
+  y += 2 * 48;
+  g->hotkey_status = label(kOptionsPage, L"", x, y, w, 18);
+  y += 20;
   y += 12;
   label(kOptionsPage, L"辅助码", x, y, w, 20, true);
   label(kOptionsPage,
@@ -336,6 +358,26 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (nova_theme_ui::OnCommand(hwnd, wp, lp))
         return 0;
       const int id = LOWORD(wp);
+      if (id >= IDC_HOTKEY &&
+          id < IDC_HOTKEY + (int)std::size(nova::kHotkeys)) {
+        if (HIWORD(wp) != CBN_SELCHANGE)
+          break;
+        const auto& a = nova::kHotkeys[id - IDC_HOTKEY];
+        const int sel = ComboBox_GetCurSel((HWND)lp);
+        if (sel < 0)
+          break;
+        if (const auto* other = nova::set_hotkey(a, (size_t)sel)) {
+          const std::wstring msg = std::wstring(L"「") + a.presets[sel].name +
+                                   L"」已经用于「" + other->name +
+                                   L"」，先给那一项换一组键。";
+          SetWindowTextW(g->hotkey_status, msg.c_str());
+          ComboBox_SetCurSel((HWND)lp, (int)nova::hotkey(a));
+        } else {
+          SetWindowTextW(g->hotkey_status, L"");
+          notify_server();
+        }
+        return 0;
+      }
       if (HIWORD(wp) != BN_CLICKED)
         break;
       if (id >= IDC_LAYOUT && id < IDC_LAYOUT + (int)std::size(nova::kLayouts)) {
@@ -433,7 +475,7 @@ int ShowNovaSettings() {
   lf.lfWeight = FW_BOLD;
   g->bold = CreateFontIndirectW(&lf);
 
-  RECT r = {0, 0, g->px(540), g->px(666)};
+  RECT r = {0, 0, g->px(540), g->px(706)};
   const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
   AdjustWindowRectEx(&r, style, FALSE, 0);
   g->hwnd = CreateWindowExW(0, kClass, L"Nova 星语 设置", style, CW_USEDEFAULT,

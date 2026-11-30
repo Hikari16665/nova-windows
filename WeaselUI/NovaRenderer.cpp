@@ -176,6 +176,7 @@ bool NovaRenderer::Build(IDWriteFactory* dwrite,
   std::string input = ToUtf8(nv.input), tree = ToUtf8(nv.tree),
               list = ToUtf8(nv.list), cursor = ToUtf8(nv.cursor),
               raw = ToUtf8(nv.qp_raw), map = ToUtf8(nv.qp_map),
+              caret = ToUtf8(nv.qp_caret),
               preedit = ToUtf8(ctx.preedit.str);
   const auto& ci = ctx.cinfo;
   size_t count = ci.candies.size();
@@ -197,6 +198,7 @@ bool NovaRenderer::Build(IDWriteFactory* dwrite,
   in.prop_cursor = nv.has_cursor ? cursor.c_str() : nullptr;
   in.prop_qp_raw = nv.has_raw ? raw.c_str() : nullptr;
   in.prop_qp_map = nv.has_map ? map.c_str() : nullptr;
+  in.prop_qp_caret = nv.has_caret ? caret.c_str() : nullptr;
   in.page_no = ci.currentPage;
   in.highlighted = ci.highlighted;
   in.num_candidates = (int)count;

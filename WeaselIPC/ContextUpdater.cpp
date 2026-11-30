@@ -59,6 +59,9 @@ void ContextUpdater::Store(Deserializer::KeyType const& k,
     } else if (k[2] == L"qp_map") {
       nova.qp_map = v;
       nova.has_map = true;
+    } else if (k[2] == L"qp_caret") {
+      nova.qp_caret = v;
+      nova.has_caret = true;
     }
     return;
   }

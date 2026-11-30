@@ -46,6 +46,7 @@ static bool FillNovaData(RimeSessionId session_id, NovaData& nova) {
   nova.has_cursor = NovaProperty(session_id, "nova_cursor", 32, nova.cursor);
   nova.has_raw = NovaProperty(session_id, "nova_qp_raw", 4096, nova.qp_raw);
   nova.has_map = NovaProperty(session_id, "nova_qp_map", 16384, nova.qp_map);
+  nova.has_caret = NovaProperty(session_id, "nova_qp_caret", 64, nova.qp_caret);
   const char* input = rime_api->get_input(session_id);
   nova.input = input ? string_to_wstring(input, CP_UTF8) : std::wstring();
   nova.on = true;
@@ -475,6 +476,12 @@ bool RimeWithWeaselHandler::NovaAction(int kind,
     case NOVA_ACT_PAGE:
       res = rime_api->process_key(session, value ? kKeyPageUp : kKeyPageDown, 0);
       break;
+    case NOVA_ACT_LETTER:
+      // 全拼：拼音光标，lua/nova_quanpin.lua 收到 F20 时按 nova_qp_click 移。
+      rime_api->set_property(session, "nova_qp_click",
+                             std::to_string(value).c_str());
+      res = rime_api->process_key(session, kKeyF20, 0);
+      break;
     default:
       return false;
   }
@@ -645,6 +652,15 @@ void RimeWithWeaselHandler::_ApplyNovaOptions(RimeSessionId session_id) {
     rime_api->set_option(session_id, l.option, Bool(cur == l.key));
   for (const auto& t : nova::kToggles)
     rime_api->set_option(session_id, t.option, Bool(nova::toggle(t)));
+  for (const auto& a : nova::kHotkeys) {
+    const char* chosen = a.presets[nova::hotkey(a)].id;
+    for (size_t i = 0; i < a.rime_preset_count; ++i) {
+      const std::string name =
+          std::string("kb_") + a.id + "_" + a.rime_presets[i];
+      rime_api->set_option(session_id, name.c_str(),
+                           Bool(strcmp(a.rime_presets[i], chosen) == 0));
+    }
+  }
 }
 
 void RimeWithWeaselHandler::SetOption(WeaselSessionId ipc_id,
@@ -1087,6 +1103,10 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
         if (nova.has_map)
           body.append(L"ctx.nova.qp_map=")
               .append(escape_string(nova.qp_map))
+              .append(L"\n");
+        if (nova.has_caret)
+          body.append(L"ctx.nova.qp_caret=")
+              .append(escape_string(nova.qp_caret))
               .append(L"\n");
       }
     }
