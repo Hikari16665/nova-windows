@@ -273,7 +273,7 @@ NOVA_VERSION=1.0.0 NOVA_WIN_HOST=<Windows 机器地址> nova/package.sh
 
 - 只支持 64 位的 Windows 10 和 11。
 - 安装包没有代码签名，安装时会看到 SmartScreen 警告。
-- 不支持中英混输。打英文要先按 Shift 切换，或者以大写字母开头。
+- 中英混输（设置里可关，默认开）只在全拼下认句中英文。本身就能拼成拼音的英文词（`make`、`denver`）按中文处理；双拼下英文只在中文没有候选时出。打不出来时可以先按 Shift 切换，或者以大写字母开头。
 - 每个词最多 36 个备选。正确的词不在里面时，只能改字母重打。
 - 没选过的词会随后面的字改写；想让某个词定下来，按数字选它一下。
 
@@ -285,6 +285,7 @@ NOVA_VERSION=1.0.0 NOVA_WIN_HOST=<Windows 机器地址> nova/package.sh
 - [ggml](https://github.com/ggml-org/ggml)（MIT）：在本机运行模型。
 - [jieba](https://github.com/fxsjy/jieba)（MIT）：分词词表。
 - [魔然](https://github.com/rimeinn/rime-moran)：`default.yaml` 的底子。
-- [雾凇拼音](https://github.com/iDvel/rime-ice)：搜狗双拼的键位规则。
+- [雾凇拼音](https://github.com/iDvel/rime-ice)（GPL-3.0）：搜狗双拼的键位规则；中英混输的英文词库。
+- [nova-windows#11](https://github.com/nova-ime/nova-windows/issues/11) 的调优包作者：中英混输「看字母能不能切成完整拼音」的判断方法和句中英文的拆分。
 
 许可证：[GPL-3.0](LICENSE.txt)。

@@ -29,11 +29,15 @@ struct Toggle {
   UINT menu_id;
   const char* option;
   const wchar_t* value_name;
+  // 注册表里没设过时的值。不写就是关。
+  bool default_on;
 };
 
 inline const Toggle kToggles[] = {
     {ID_NOVA_FULL_SHAPE, "full_shape", L"NovaFullShape"},
     {ID_NOVA_ASCII_PUNCT, "ascii_punct", L"NovaAsciiPunct"},
+    // 中英混输：整串是一个英文词时出英文（lua/nova_english.lua）。默认开。
+    {ID_NOVA_ENGLISH, "english", L"NovaEnglish", true},
     // 全拼补全和模糊音只在全拼下生效，都默认关（没设过就是关）。和 Mac 版 NovaOptions.toggles 同名。
     {ID_NOVA_QUANPIN_PARTIAL, "quanpin_partial", L"NovaQuanpinPartial"},
     {ID_NOVA_FUZZY_ZCS, "fuzzy_zcs", L"NovaFuzzyZcs"},
@@ -65,7 +69,7 @@ inline bool toggle(const Toggle& t) {
   DWORD v = 0, len = sizeof(v);
   if (RegGetValueW(HKEY_CURRENT_USER, WEASEL_REG_KEY, t.value_name,
                    RRF_RT_REG_DWORD, NULL, &v, &len) != ERROR_SUCCESS)
-    return false;
+    return t.default_on;
   return v != 0;
 }
 

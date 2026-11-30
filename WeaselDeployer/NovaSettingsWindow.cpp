@@ -247,10 +247,11 @@ void build() {
         x, top + 32 + 5 * 28 + 12, w, 40);
 
   // 选项
-  // 前两个是通用开关，后面是全拼专用（全拼补全、模糊音），中间加一行小标题。
+  // 前三个是通用开关，后面是全拼专用（全拼补全、模糊音），中间加一行小标题。
   const wchar_t* toggle_names[] = {
       L"全角字符",
       L"中文状态下用英文标点",
+      L"中英混输：打英文单词出英文（github、readme）",
       L"全拼补全：没打完也出候选",
       L"模糊音：平翘舌（zh/z、ch/c、sh/s）",
       L"模糊音：前后鼻音（an/ang、en/eng、in/ing、ian/iang、uan/uang）",
@@ -260,13 +261,13 @@ void build() {
   static_assert(std::size(toggle_names) == std::size(nova::kToggles));
   int y = top;
   for (size_t i = 0; i < std::size(nova::kToggles); ++i) {
-    if (i == 2) {
+    if (i == 3) {
       y += 6;
       label(kOptionsPage, L"全拼（只在全拼下生效，默认关）", x, y, w, 20, true);
       y += 24;
     }
     g->toggles[i] = add(kOptionsPage, L"BUTTON", toggle_names[i],
-                        BS_AUTOCHECKBOX | WS_TABSTOP, x + (i >= 2 ? 8 : 0), y,
+                        BS_AUTOCHECKBOX | WS_TABSTOP, x + (i >= 3 ? 8 : 0), y,
                         w - 8, 24, IDC_TOGGLE + (int)i);
     y += 26;
   }
@@ -432,7 +433,7 @@ int ShowNovaSettings() {
   lf.lfWeight = FW_BOLD;
   g->bold = CreateFontIndirectW(&lf);
 
-  RECT r = {0, 0, g->px(540), g->px(640)};
+  RECT r = {0, 0, g->px(540), g->px(666)};
   const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
   AdjustWindowRectEx(&r, style, FALSE, 0);
   g->hwnd = CreateWindowExW(0, kClass, L"Nova 星语 设置", style, CW_USEDEFAULT,

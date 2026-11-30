@@ -52,7 +52,7 @@ if [ -z "${NOVA_SKIP_BUILD:-}" ]; then
     [ -f "$f" ] && wput "$f" "$W:C:/nova/nova-macos/nova-ui/src/"
   done
   wput "$MACOS"/nova-ui/include/*.h "$W:C:/nova/nova-macos/nova-ui/include/"
-  wput "$MACOS"/nova-lm/nova_lm.cc "$MACOS"/nova-lm/tree_lm.h "$MACOS"/nova-lm/build-win.cmake "$W:C:/nova/nova-macos/nova-lm/"
+  wput "$MACOS"/nova-lm/nova_lm.cc "$MACOS"/nova-lm/tree_lm.h "$MACOS"/nova-lm/build-win.cmake "$MACOS"/nova-lm/librime-nova.patch "$W:C:/nova/nova-macos/nova-lm/"
 
   echo "== 编译（rime.dll、x64、Win32）"
   out=$(wssh 'C:\nova\nova-windows\nova\win-setup\build.bat')

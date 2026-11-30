@@ -41,6 +41,7 @@
 #define ID_NOVA_FUZZY_NL                40033
 #define ID_NOVA_FUZZY_FH                40034
 #define ID_NOVA_FUZZY_RL                40035
+#define ID_NOVA_ENGLISH                 40036
 #define ID_NOVA_OPTIONS_CHANGED         40028
 
 // Next default values for new objects

@@ -118,7 +118,13 @@ class PipeChannel : public PipeChannelBase {
   }
 
   _TyRes Transact(Msg& msg) {
-    _Ensure();
+    // Never hand an invalid handle to WriteFile/ReadFile: hosts with strict
+    // handle checking (e.g. SearchHost.exe) raise STATUS_INVALID_HANDLE as an
+    // SEH exception, which C++ catch cannot stop and which kills the host.
+    if (!_Ensure()) {
+      ClearBufferStream();
+      throw static_cast<DWORD>(ERROR_PIPE_NOT_CONNECTED);
+    }
     HANDLE* phandle = _GetPipeHandle();
     _Send(*phandle, msg);
     return _ReceiveResponse();
@@ -169,7 +175,19 @@ class PipeChannel : public PipeChannelBase {
       _WritePipe(pipe, data_sz, pbuff);
     } catch (...) {
       _Reconnect();
-      _WritePipe(_GetPipeHandle(), data_sz, pbuff);
+      // Was _WritePipe(_GetPipeHandle(), ...): that passed the address of the
+      // handle (HANDLE*) as the handle itself.
+      HANDLE* phandle = _GetPipeHandle();
+      if (_Invalid(*phandle)) {
+        ClearBufferStream();
+        throw static_cast<DWORD>(ERROR_PIPE_NOT_CONNECTED);
+      }
+      try {
+        _WritePipe(*phandle, data_sz, pbuff);
+      } catch (...) {
+        ClearBufferStream();
+        throw;
+      }
     }
     ClearBufferStream();
   }
