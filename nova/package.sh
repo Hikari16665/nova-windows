@@ -89,3 +89,5 @@ mkdir -p output/archives
 VI_VERSION="$(echo "$VERSION.0.0.0" | cut -d. -f1-4)"
 (cd output && makensis -V2 -DNOVA_VERSION="$VERSION" -DNOVA_VI_VERSION="$VI_VERSION" nova.nsi)
 ls -la "output/archives/Nova-$VERSION-installer.exe"
+# SHA256SUMS 和安装包一起传到 Release：nova-update 脚本按它校验下载。
+(cd output/archives && shasum -a 256 "Nova-${VERSION}-installer.exe" > SHA256SUMS && cat SHA256SUMS)
