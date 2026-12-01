@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "NovaSettingsWindow.h"
 #include "NovaAux.h"
+#include "NovaLogExport.h"
 #include "NovaThemeUI.h"
 #include <WeaselIPC.h>
 #include <WeaselUtility.h>
@@ -29,6 +30,7 @@ enum : int {
   IDC_OPEN_DIR = 140,
   IDC_RELOAD = 141,
   IDC_OPEN_HELP = 142,
+  IDC_EXPORT_LOGS = 143,
   IDC_HOTKEY = 150,   // 150…153，顺序同 nova::kHotkeys
 };
 
@@ -57,6 +59,7 @@ struct Window {
   HWND stages[nova_aux::kStageCount] = {};
   HWND help = NULL;
   HWND reload = NULL, reload_status = NULL;
+  HWND export_status = NULL;
 
   nova_aux::Builder builder;
   std::thread worker;
@@ -342,6 +345,17 @@ void build() {
                   IDC_RELOAD);
   g->reload_status = label(kAdvancedPage, L"", x, top + 96, w, 40);
 
+  // 反馈问题：导出日志（NovaLogExport.cpp）。
+  label(kAdvancedPage,
+        L"出了问题可以导出日志：把最近 7 天的日志和系统信息（版本、显示器、"
+        L"各项设置）打成一个 zip 放到桌面，提 GitHub issue 时附上。"
+        L"日志里出现的词、用户目录路径和机器名会被抹掉；用户词库和打过的字"
+        L"不导出。发之前可以先解压看一遍。",
+        x, top + 156, w, 64);
+  add(kAdvancedPage, L"BUTTON", L"导出日志", BS_PUSHBUTTON | WS_TABSTOP, x,
+      top + 228, 160, 30, IDC_EXPORT_LOGS);
+  g->export_status = label(kAdvancedPage, L"", x, top + 272, w, 60);
+
   sync_from_registry();
   show_page(kLayoutPage);
 }
@@ -397,6 +411,13 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       } else if (id == IDC_RELOAD) {
         if (!g->builder.running())
           start_reload();
+      } else if (id == IDC_EXPORT_LOGS) {
+        // 日志一般几百 KB，直接在界面线程做，不到一秒。
+        SetCursor(LoadCursor(NULL, IDC_WAIT));
+        const auto r = nova_log_export::Export();
+        SetWindowTextW(g->export_status, nova_log_export::Message(r).c_str());
+        if (r.ok)
+          nova_log_export::Reveal(r.zip);
       } else if (id == IDC_OPEN_HELP) {
         ShellExecuteW(NULL, L"open", help_path().c_str(), NULL, NULL,
                       SW_SHOWNORMAL);

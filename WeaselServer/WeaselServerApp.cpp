@@ -85,6 +85,10 @@ void WeaselServerApp::SetupMenuHandlers() {
                           std::bind(explore, WeaselUserDataPath()));
   m_server.AddMenuHandler(ID_WEASELTRAY_LOGDIR,
                           std::bind(explore, WeaselLogPath()));
+  // Nova：「导出日志…」把日志打成 zip 放桌面（WeaselDeployer/NovaLogExport.cpp）。
+  m_server.AddMenuHandler(ID_NOVA_EXPORT_LOGS,
+                          std::bind(execute, dir / L"WeaselDeployer.exe",
+                                    std::wstring(L"/exportlogs")));
   // Nova：输入方式、两个开关存进注册表，下一次按键时设给所有会话。
   for (const auto& l : nova::kLayouts)
     m_server.AddMenuHandler(l.menu_id, [this, id = l.menu_id] {

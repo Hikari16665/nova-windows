@@ -42,6 +42,7 @@
 #define ID_NOVA_FUZZY_FH                40034
 #define ID_NOVA_FUZZY_RL                40035
 #define ID_NOVA_ENGLISH                 40036
+#define ID_NOVA_EXPORT_LOGS             40037
 
 // Next default values for new objects
 // 

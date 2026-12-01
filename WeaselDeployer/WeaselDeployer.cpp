@@ -7,6 +7,7 @@
 #include "WeaselDeployer.h"
 #include "Configurator.h"
 #include "NovaAux.h"
+#include "NovaLogExport.h"
 #include "NovaSettingsWindow.h"
 #include <ShellScalingApi.h>
 
@@ -97,6 +98,18 @@ int wmain(int argc, wchar_t* argv[]) {
   ATLASSERT(SUCCEEDED(hRes));
 
   CreateDirectory(WeaselUserDataPath().c_str(), NULL);
+
+  // Nova：托盘菜单「导出日志」。只读日志和设置，不用和部署互斥；设置窗口开着时也能用。
+  if (argc == 2 && IsOption(argv[1], L"/exportlogs")) {
+    const auto r = nova_log_export::Export();
+    if (r.ok)
+      nova_log_export::Reveal(r.zip);
+    MessageBoxW(NULL, nova_log_export::Message(r).c_str(), L"Nova 星语",
+                MB_OK | (r.ok ? MB_ICONINFORMATION : MB_ICONWARNING));
+    _Module.Term();
+    ::CoUninitialize();
+    return r.ok ? 0 : 1;
+  }
 
   int ret = 0;
   HANDLE hMutex = CreateMutex(NULL, TRUE, L"NovaDeployerExclusiveMutex");

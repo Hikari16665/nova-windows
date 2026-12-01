@@ -65,5 +65,13 @@
 <tr><td>设置文件夹</td><td>右键菜单 →「打开设置文件夹」。在里面新建 <code>nova.custom.yaml</code> 可以覆盖方案的任何设置，<code>weasel.custom.yaml</code> 改候选面板的外观。</td></tr>
 <tr><td>生效</td><td>改完点右键菜单里的「重新加载设置」。</td></tr>
 </table>
+
+<h2>反馈问题</h2>
+<table>
+<tr><td>导出日志</td><td>设置 → 高级 →「导出日志」，或右键菜单 →「导出日志…」。桌面上会多一个「Nova-日志-日期.zip」，提 GitHub issue 时附上。</td></tr>
+<tr><td>zip 里有什么</td><td>最近 7 天的日志（部署、加载、报错，以及候选框显示状态和用到 Nova 的程序名），和一份 info.txt：Nova 和 Windows 版本、CPU、内存、显示器和缩放、深浅色、双拼方案和各项设置、已启用的输入法。</td></tr>
+<tr><td>会抹掉的</td><td>日志里出现的词和编码、用户目录路径、机器名和用户名、installation id。</td></tr>
+<tr><td>不导出的</td><td>用户词库、nova_picked、nova_pairs 和 %APPDATA%\Nova 里的其他文件；按键、候选和上屏的文字本来就不进日志。发之前可以先解压看一遍。</td></tr>
+</table>
 </body>
 </html>

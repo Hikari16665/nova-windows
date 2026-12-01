@@ -3,6 +3,7 @@
 #include "HorizontalLayout.h"
 #include "VHorizontalLayout.h"
 #include "VerticalLayout.h"
+#include <NovaDiagLog.h>
 #include <NovaTheme.h>
 #include <WeaselIPC.h>
 #include <algorithm>
@@ -160,6 +161,15 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
           m_pD2D->InitDirectWriteResources();
       }
     }
+  }
+  if (nCmdShow != SW_HIDE) {
+    // 诊断：正常情况每个进程只记一行；窗口没显示出来或交换链没建成时会再记。
+    nova_diag::LogIfChanged(
+        "panel.Show",
+        nova_diag::Format("visible=%d swapChain=%d",
+                          ::IsWindowVisible(m_hWnd) ? 1 : 0,
+                          (m_pD2D && m_pD2D->swapChain) ? 1 : 0),
+        nova_diag::Format("hwnd=0x%p", m_hWnd));
   }
 }
 
@@ -525,6 +535,9 @@ BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
   wc.lpszClassName = L"WeaselPanel";
   ATOM atom = RegisterClass(&wc);
   if (!atom && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+    nova_diag::LogIfChanged(
+        "panel.RegisterClass",
+        nova_diag::Format("failed err=%lu", GetLastError()));
     return FALSE;
   }
   ThreadDpiAwarenessScope dpi_scope;
@@ -534,6 +547,14 @@ BOOL WeaselPanel::Create(HWND parent, bool preview_mode) {
   m_hWnd = CreateWindowEx(
       ex_style, L"WeaselPanel", L"WeaselPanel", WS_POPUP | WS_CLIPSIBLINGS,
       CW_USEDEFAULT, CW_USEDEFAULT, 10, 10, parent, nullptr, hInstance, this);
+  // 诊断：每个进程第一次建窗记一行，之后只有成败变化才记。
+  nova_diag::LogIfChanged(
+      "panel.Create",
+      m_hWnd ? std::string("ok")
+             : nova_diag::Format("CreateWindowEx failed err=%lu",
+                                 GetLastError()),
+      nova_diag::Format("hwnd=0x%p parent=0x%p preview=%d", m_hWnd, parent,
+                        preview_mode ? 1 : 0));
   if (m_hWnd) {
     if (!m_pD2D) {
       DEBUG << "m_style.font_face: " << m_style.font_face;

@@ -4,6 +4,7 @@
 #include "CandidateList.h"
 #include <KeyEvent.h>
 #include <math.h>
+#include <NovaDiagLog.h>
 
 using namespace std;
 using namespace weasel;
@@ -310,9 +311,36 @@ void CCandidateList::StartUI() {
     _ui->novaCallback() = [this](int kind, int value) {
       _tsf->HandleNovaAction(kind, value);
     };
-  if (FAILED(pUIElementMgr->BeginUIElement(this, &_pbShow, &uiid)))
+  hr = pUIElementMgr->BeginUIElement(this, &_pbShow, &uiid);
+  if (FAILED(hr)) {
+    nova_diag::LogIfChanged("tsf.BeginUIElement",
+                            nova_diag::Format("failed hr=0x%08lX", hr));
     return;
+  }
   _uiStarted = true;
+  {
+    // 诊断：程序（多见于全屏游戏）可以通过 ITfUIElementSink 接管候选显示，
+    // 此时 _pbShow 回来是 FALSE，我们不画面板，由程序自己画——画不画全看它。
+    // 只在状态变化时记一行（每个进程各自记）。
+    HWND active = _GetActiveWnd();
+    bool fullscreen = false;
+    if (active) {
+      RECT wr;
+      MONITORINFO mi = {sizeof(mi)};
+      HMONITOR mon = MonitorFromWindow(active, MONITOR_DEFAULTTONEAREST);
+      if (GetWindowRect(active, &wr) && GetMonitorInfo(mon, &mi))
+        fullscreen = wr.left <= mi.rcMonitor.left &&
+                     wr.top <= mi.rcMonitor.top &&
+                     wr.right >= mi.rcMonitor.right &&
+                     wr.bottom >= mi.rcMonitor.bottom;
+    }
+    nova_diag::LogIfChanged(
+        "tsf.StartUI",
+        nova_diag::Format(
+            "pbShow=%d owner=%s activeWnd=%s fullscreen=%d", _pbShow ? 1 : 0,
+            _pbShow ? "nova" : "app(UI-less, ITfUIElementSink took the UI)",
+            active ? "yes" : "null", fullscreen ? 1 : 0));
+  }
   // pUIElementMgr->UpdateUIElement(uiid);
   if (_pbShow) {
     _ui->style() = _style;

@@ -269,6 +269,35 @@ NOVA_VERSION=1.0.0 NOVA_WIN_HOST=<Windows 机器地址> nova/package.sh
 
 安装器脚本是 `output/nova.nsi`。小狼毫原来的 `output/install.nsi` 保持原样，Nova 不用它。
 
+## 反馈问题
+
+到 [GitHub issues](https://github.com/nova-ime/nova-windows/issues) 提。出了问题先在设置 → 高级里点「导出日志」（托盘图标的右键菜单里也有），桌面上会多一个 `Nova-日志-<日期>.zip`，附在 issue 里。zip 可以先解压自己看一遍再发。
+
+**zip 里有什么**
+
+- `logs/`：`%TEMP%\rime.nova` 里最近 7 天的日志，每个文件最多取最后 5 MB。
+  - Rime 日志（INFO、WARNING、ERROR）：部署、方案加载、模型加载和各种报错。
+  - `nova_ui.log`：候选框的状态变化，比如该不该显示、是 Nova 自己画还是程序接管（全屏游戏常见）、窗口是不是全屏、面板和绘图有没有创建失败及错误码。每行带用到 Nova 的程序名（如 `WeChat.exe`）和进程号。
+- `info.txt`：
+  - Nova 版本和安装位置；
+  - Windows 版本、CPU、内存；
+  - 显示器个数、每块屏的分辨率、缩放和刷新率，深色还是浅色；
+  - 双拼方案和各项设置（注册表 `HKCU\Software\Nova`、`HKLM\Software\Nova` 下的值）；
+  - 已启用的输入法、键盘布局个数，NovaServer.exe 和 ctfmon.exe 是否在运行；
+  - 这次抹掉了哪几类内容，各抹了多少行。
+
+**会抹掉的**（在 zip 里换成 `[已删去]` 或 `%USERPROFILE%`）
+
+- 日志里出现的词和编码：Nova 记「词没写进用户词库」时带的词，以及 librime 用户词库、词库编译相关日志行里的词条和编码。
+- 用户目录路径，换成 `%USERPROFILE%`。
+- 日志文件名和日志里的机器名、用户名。
+- librime 的 installation id。
+
+**完全不导出的**
+
+- 用户词库、`nova_picked.txt`、`nova_pairs.txt`，以及用户文件夹 `%APPDATA%\Nova` 里的其他文件。导出时不读这个文件夹。
+- 按键、候选和上屏的文字。发布版本来就不把这些写进日志。
+
 ## 限制
 
 - 只支持 64 位的 Windows 10 和 11。

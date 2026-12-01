@@ -5,6 +5,7 @@
 #include <wincodec.h>
 #include <algorithm>
 #include <regex>
+#include <NovaDiagLog.h>
 
 #pragma comment(lib, "dxguid.lib")
 
@@ -45,6 +46,9 @@ HRESULT DeviceResources::EnsureInitialized() {
   if (FAILED(hr)) {
     DEBUG << "D3D11CreateDevice WARP failed: " << HRESULTToString(hr)
           << ", retrying hardware";
+    nova_diag::LogIfChanged(
+        "d2d.D3D11CreateDevice.WARP",
+        nova_diag::Format("failed hr=0x%08lX, retrying hardware", hr));
     hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
                            D3D11_CREATE_DEVICE_BGRA_SUPPORT, featureLevels,
                            _countof(featureLevels), D3D11_SDK_VERSION,
@@ -53,6 +57,8 @@ HRESULT DeviceResources::EnsureInitialized() {
     if (FAILED(hr)) {
       DEBUG << "D3D11CreateDevice hardware fallback failed: "
             << HRESULTToString(hr);
+      nova_diag::LogIfChanged("d2d.D3D11CreateDevice.HARDWARE",
+                              nova_diag::Format("failed hr=0x%08lX", hr));
       return hr;
     }
   }
@@ -163,6 +169,7 @@ void D2D::InitDirect2D() {
   HRESULT hr = DeviceResources::Get().EnsureInitialized();
   if (FAILED(hr)) {
     DEBUG << "EnsureInitialized failed: " << HRESULTToString(hr);
+    nova_diag::LogIfChanged("d2d.EnsureInitialized", nova_diag::Format("failed hr=0x%08lX", hr));
     return;
   }
 
@@ -203,6 +210,7 @@ void D2D::InitDirect2D() {
       swapChain.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
     DEBUG << "CreateSwapChainForComposition failed: " << HRESULTToString(hr);
+    nova_diag::LogIfChanged("d2d.CreateSwapChainForComposition", nova_diag::Format("failed hr=0x%08lX", hr));
     return;
   }
 
@@ -212,6 +220,7 @@ void D2D::InitDirect2D() {
       reinterpret_cast<void**>(surface.ReleaseAndGetAddressOf()));
   if (FAILED(hr)) {
     DEBUG << "GetBuffer failed: " << HRESULTToString(hr);
+    nova_diag::LogIfChanged("d2d.GetBuffer", nova_diag::Format("failed hr=0x%08lX", hr));
     return;
   }
   // Create a Direct2D bitmap that points to the swap chain surface
@@ -224,6 +233,7 @@ void D2D::InitDirect2D() {
                                        bitmap.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
     DEBUG << "CreateBitmapFromDxgiSurface failed: " << HRESULTToString(hr);
+    nova_diag::LogIfChanged("d2d.CreateBitmapFromDxgiSurface", nova_diag::Format("failed hr=0x%08lX", hr));
     return;
   }
   // Point the device context to the bitmap for rendering
@@ -235,26 +245,31 @@ void D2D::InitDirect2D() {
                                         target.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
     DEBUG << "CreateTargetForHwnd failed: " << HRESULTToString(hr);
+    nova_diag::LogIfChanged("d2d.CreateTargetForHwnd", nova_diag::Format("failed hr=0x%08lX", hr));
     return;
   }
   hr = dcompDevice->CreateVisual(visual.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
     DEBUG << "CreateVisual failed: " << HRESULTToString(hr);
+    nova_diag::LogIfChanged("d2d.CreateVisual", nova_diag::Format("failed hr=0x%08lX", hr));
     return;
   }
   hr = visual->SetContent(swapChain.Get());
   if (FAILED(hr)) {
     DEBUG << "SetContent failed: " << HRESULTToString(hr);
+    nova_diag::LogIfChanged("d2d.SetContent", nova_diag::Format("failed hr=0x%08lX", hr));
     return;
   }
   hr = target->SetRoot(visual.Get());
   if (FAILED(hr)) {
     DEBUG << "SetRoot failed: " << HRESULTToString(hr);
+    nova_diag::LogIfChanged("d2d.SetRoot", nova_diag::Format("failed hr=0x%08lX", hr));
     return;
   }
   hr = dcompDevice->Commit();
   if (FAILED(hr)) {
     DEBUG << "Commit failed: " << HRESULTToString(hr);
+    nova_diag::LogIfChanged("d2d.Commit", nova_diag::Format("failed hr=0x%08lX", hr));
     return;
   }
   // create or reuse brush from cache
@@ -262,8 +277,13 @@ void D2D::InitDirect2D() {
   hr = dc->CreateSolidColorBrush(brushColor, m_pBrush.ReleaseAndGetAddressOf());
   if (FAILED(hr)) {
     DEBUG << "CreateSolidColorBrush failed: " << HRESULTToString(hr);
+    nova_diag::LogIfChanged("d2d.CreateSolidColorBrush", nova_diag::Format("failed hr=0x%08lX", hr));
     return;
   }
+  nova_diag::LogIfChanged("d2d.InitDirect2D", "ok",
+                          nova_diag::Format("hwnd=0x%p size=%ux%u", m_hWnd,
+                                            description.Width,
+                                            description.Height));
 }
 
 void D2D::OnResize(UINT width, UINT height) {
@@ -941,6 +961,7 @@ HRESULT D2D::FillGeometry(const CRect& rect,
     hr = dc->CreateCompatibleRenderTarget(&bitmapRenderTarget);
     if (FAILED(hr)) {
       DEBUG << "CreateCompatibleRenderTarget failed: " << HRESULTToString(hr);
+      nova_diag::LogIfChanged("d2d.CreateCompatibleRenderTarget", nova_diag::Format("failed hr=0x%08lX", hr));
       return hr;
     }
     bitmapRenderTarget->BeginDraw();
@@ -952,6 +973,7 @@ HRESULT D2D::FillGeometry(const CRect& rect,
     hr = bitmapRenderTarget->GetBitmap(&bitmap);
     if (FAILED(hr)) {
       DEBUG << "GetBitmap failed: " << HRESULTToString(hr);
+      nova_diag::LogIfChanged("d2d.GetBitmap", nova_diag::Format("failed hr=0x%08lX", hr));
       return hr;
     }
     //// Create a Gaussian blur effect
@@ -970,6 +992,7 @@ HRESULT D2D::FillGeometry(const CRect& rect,
     hr = CreateRoundedRectanglePath(rect, radius, roundInfo, pGeometry);
     if (FAILED(hr)) {
       DEBUG << "CreateRoundedRectanglePath failed: " << HRESULTToString(hr);
+      nova_diag::LogIfChanged("d2d.CreateRoundedRectanglePath", nova_diag::Format("failed hr=0x%08lX", hr));
       return hr;
     }
     dc->FillGeometry(pGeometry.Get(), m_pBrush.Get());

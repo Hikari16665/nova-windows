@@ -191,6 +191,8 @@
     <ClInclude Include="FontSettingDialog.h" />
     <ClInclude Include="NovaAux.h" />
     <ClInclude Include="NovaAuxGen.h" />
+    <ClInclude Include="NovaLogExport.h" />
+    <ClInclude Include="NovaLogRedact.h" />
     <ClInclude Include="NovaSettingsWindow.h" />
     <ClInclude Include="NovaThemeUI.h" />
     <ClInclude Include="Resource.h" />
@@ -208,6 +210,10 @@
     <ClCompile Include="FontSettingDialog.cpp" />
     <ClCompile Include="NovaAux.cpp" />
     <ClCompile Include="NovaAuxGen.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="NovaLogExport.cpp" />
+    <ClCompile Include="NovaLogRedact.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="NovaSettingsWindow.cpp" />
