@@ -282,8 +282,12 @@ std::string InfoText(const tm& now, const std::vector<std::string>& included,
   out << "导出时间: " << Stamp(now, "%Y-%m-%d %H:%M:%S %z") << "\n";
   const wchar_t* uninst =
       L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Nova";
+  // 安装器的卸载键写在 32 位视图（WOW6432Node），旧版可能在 64 位视图，两边都查。
   std::wstring version =
-      RegString(HKEY_LOCAL_MACHINE, uninst, L"DisplayVersion", KEY_WOW64_64KEY);
+      RegString(HKEY_LOCAL_MACHINE, uninst, L"DisplayVersion", KEY_WOW64_32KEY);
+  if (version.empty())
+    version =
+        RegString(HKEY_LOCAL_MACHINE, uninst, L"DisplayVersion", KEY_WOW64_64KEY);
   out << "Nova 版本: " << (version.empty() ? "?" : Utf8(version))
       << "（小狼毫 " << WEASEL_VERSION << "）\n";
   wchar_t exe[MAX_PATH] = {0};
