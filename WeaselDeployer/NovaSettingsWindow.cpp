@@ -276,9 +276,9 @@ void build() {
                         w - 8, 24, IDC_TOGGLE + (int)i);
     y += 26;
   }
-  // 输入中改错的按键：每个动作一个下拉框，两列。两个动作不能用同一组键，选了被占着的会退回去并提示。
+  // 候选里的光标移动：每个动作一个下拉框，两列。两个动作不能用同一组键，选了被占着的会退回去并提示。
   y += 8;
-  label(kOptionsPage, L"输入中改错的按键", x, y, w, 20, true);
+  label(kOptionsPage, L"候选里的光标移动", x, y, w, 20, true);
   y += 24;
   for (size_t i = 0; i < std::size(nova::kHotkeys); ++i) {
     const auto& a = nova::kHotkeys[i];

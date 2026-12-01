@@ -108,7 +108,7 @@ inline std::wstring aux() {
   return (v == L"flypy" || v == L"moqi") ? v : L"zrm";
 }
 
-// 输入中改错的按键：每个动作从几组键里选一组，存在注册表字符串值 NovaKey<动作>，
+// 候选里的光标移动：每个动作从几组键里选一组，存在注册表字符串值 NovaKey<动作>，
 // 设给 Rime 的是 kb_<动作>_<预设>（lua/nova_hotkeys.lua），lua 认的预设全都设，选中的为真。
 // 和 Mac 版 NovaOptions.hotkeyActions 对应：Mac 用 Option，Windows 用 Ctrl。
 struct HotkeyPreset {
@@ -135,19 +135,19 @@ inline const HotkeyPreset kFocusPresets[] = {{"tab", L"Tab / Shift+Tab"},
                                              {"ctrl", L"Ctrl+→ / Ctrl+←"},
                                              {"shift", L"Shift+→ / Shift+←"}};
 inline const HotkeyPreset kResizePresets[] = {
-    {"brackets", L"[ ]"}, {"comma", L", .（不再用 , . 翻页）"}};
+    {"brackets", L"[ ]"}, {"comma", L", .（这时 , . 不翻页）"}};
 inline const char* const kRimeArrow[] = {"plain", "alt", "ctrl", "shift"};
 inline const char* const kRimeFocus[] = {"tab", "shift", "alt", "ctrl", "plain"};
 inline const char* const kRimeResize[] = {"brackets", "comma", "shift"};
 
 inline const HotkeyAction kHotkeys[] = {
-    {"letter", L"NovaKeyLetter", L"光标逐个字母移动", kArrowPresets,
+    {"letter", L"NovaKeyLetter", L"移一个字母", kArrowPresets,
      std::size(kArrowPresets), "plain", kRimeArrow, std::size(kRimeArrow)},
-    {"syllable", L"NovaKeySyllable", L"光标按音节跳", kArrowPresets,
+    {"syllable", L"NovaKeySyllable", L"移一个音节", kArrowPresets,
      std::size(kArrowPresets), "ctrl", kRimeArrow, std::size(kRimeArrow)},
-    {"focus", L"NovaKeyFocus", L"换焦点词（往后、往前）", kFocusPresets,
+    {"focus", L"NovaKeyFocus", L"移到后一个 / 前一个词", kFocusPresets,
      std::size(kFocusPresets), "tab", kRimeFocus, std::size(kRimeFocus)},
-    {"resize", L"NovaKeyResize", L"焦点词让出、并进一个字", kResizePresets,
+    {"resize", L"NovaKeyResize", L"候选列中词组切分调整", kResizePresets,
      std::size(kResizePresets), "brackets", kRimeResize, std::size(kRimeResize)},
 };
 
