@@ -41,7 +41,7 @@ enum : int {
   IDC_INLINE = 170,
   IDC_CAPS_SHIFT = 171,
   IDC_PLUGIN_LIST = 180,
-  IDC_IMPORT = 181,
+  IDC_PLUGIN_IMPORT = 181,
   IDC_DELETE = 182,
   IDC_OPEN_PLUGINS = 183,
   IDC_OPEN_GITHUB = 184,
@@ -769,7 +769,8 @@ void build() {
   g->details = label(kPluginsPage, L"", x, top + 342, wd, 70);
   g->problems = label(kPluginsPage, L"", x, top + 414, wd, 54);
   g->import = add(kPluginsPage, L"BUTTON", L"导入插件…",
-                  BS_PUSHBUTTON | WS_TABSTOP, x, top + 474, 110, 28, IDC_IMPORT);
+                  BS_PUSHBUTTON | WS_TABSTOP, x, top + 474, 110, 28,
+                  IDC_PLUGIN_IMPORT);
   g->remove = add(kPluginsPage, L"BUTTON", L"删除", BS_PUSHBUTTON | WS_TABSTOP,
                   x + 118, top + 474, 80, 28, IDC_DELETE);
   add(kPluginsPage, L"BUTTON", L"打开插件文件夹", BS_PUSHBUTTON | WS_TABSTOP,
@@ -895,7 +896,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                         BST_CHECKED);
       } else if (id == IDC_MANAGE) {
         select_page(kPluginsPage);
-      } else if (id == IDC_IMPORT) {
+      } else if (id == IDC_PLUGIN_IMPORT) {
         choose_import();
       } else if (id == IDC_DELETE) {
         delete_selected();
