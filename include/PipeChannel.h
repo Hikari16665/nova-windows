@@ -75,6 +75,14 @@ class PipeChannelBase {
  protected:
   // Set on the client side (handles opened by _TryConnect are overlapped).
   bool client_pipe = false;
+  // When the client last gave up on the server. For kClientCooldownMs after
+  // that, calls fail at once instead of each waiting kClientTimeoutMs again
+  // (one key press makes several calls).
+  ULONGLONG gave_up_at = 0;
+  // kClientTimeoutMs in the apps that type (TSF); INFINITE in WeaselDeployer,
+  // whose StartMaintenance / EndMaintenance legitimately wait for a deploy.
+  DWORD client_timeout = kClientTimeoutMs;
+  static constexpr ULONGLONG kClientCooldownMs = 3000;
 
  private:
   /* Security attributes */

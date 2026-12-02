@@ -18,13 +18,22 @@ using namespace boost;
 PipeChannelBase::PipeChannelBase(std::wstring&& pn_cmd,
                                  size_t bs = 4 * 1024,
                                  SECURITY_ATTRIBUTES* s = NULL)
-    : pname(pn_cmd), buff_size(bs), sa(s) {};
+    : pname(pn_cmd), buff_size(bs), sa(s) {
+  wchar_t exe[MAX_PATH] = {0};
+  ::GetModuleFileNameW(NULL, exe, MAX_PATH);
+  const wchar_t* base = wcsrchr(exe, L'\\');
+  if (_wcsicmp(base ? base + 1 : exe, L"WeaselDeployer.exe") == 0)
+    client_timeout = INFINITE;
+};
 
 PipeChannelBase::~PipeChannelBase() {
   // Thread-specific pointers are cleaned up automatically
 }
 
 bool PipeChannelBase::_Ensure() {
+  if (gave_up_at && ::GetTickCount64() - gave_up_at < kClientCooldownMs)
+    return false;
+  gave_up_at = 0;
   try {
     HANDLE* phandle = _GetPipeHandle();
     if (_Invalid(*phandle)) {
@@ -44,8 +53,11 @@ HANDLE PipeChannelBase::_Connect(const wchar_t* name) {
   // instead of looping forever on the app's UI thread (nova-windows#18).
   const ULONGLONG start = ::GetTickCount64();
   while (_Invalid(pipe = _TryConnect())) {
-    if (::GetTickCount64() - start > kClientTimeoutMs)
+    if (client_timeout != INFINITE &&
+        ::GetTickCount64() - start > client_timeout) {
+      gave_up_at = ::GetTickCount64();
       _ThrowCode(ERROR_PIPE_BUSY);
+    }
     ::WaitNamedPipe(name, 500);
   }
   DWORD mode = PIPE_READMODE_MESSAGE;
@@ -94,11 +106,12 @@ DWORD PipeChannelBase::_Io(HANDLE pipe,
                   : ::ReadFile(pipe, buf, len, NULL, &ov);
   DWORD err = ok ? ERROR_SUCCESS : ::GetLastError();
   if (ok || err == ERROR_IO_PENDING) {
-    if (!ok && ::WaitForSingleObject(ov.hEvent, kClientTimeoutMs) == WAIT_TIMEOUT) {
+    if (!ok && ::WaitForSingleObject(ov.hEvent, client_timeout) == WAIT_TIMEOUT) {
       ::CancelIoEx(pipe, &ov);
       ::GetOverlappedResult(pipe, &ov, done, TRUE);  // wait for the cancel
       ::CloseHandle(ov.hEvent);
       *done = 0;
+      gave_up_at = ::GetTickCount64();
       return ERROR_TIMEOUT;
     }
     ok = ::GetOverlappedResult(pipe, &ov, done, FALSE);
