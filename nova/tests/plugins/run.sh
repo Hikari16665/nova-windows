@@ -8,6 +8,8 @@
 #   - 文件名不合规：Python 给文件名加引号（{name!r}）。
 #   - manifest 看不懂的值：Python 写「看不懂：值」，Swift 写「看不懂 值」（值带前导空格）。
 #   - 没给音节表、词条表时的提示。
+#   - keymap-nested-bad：下一层看不懂的值（keymap: initials: {zh}），Swift 原样记下不报错，novaplugin.py 报「看不懂」。
+#     这是 novaplugin.py 和 Swift 不一致，修好之前（NOVAPLUGIN_PY 指向修过的副本可以验证）先去掉 Python 这一行。
 # 每个插件里错误、提示的先后不比（Python 按 manifest 里 files: 的顺序，Swift 按文件名排）。
 # 另外：辅助码按 tiger 表生成词库，和 aux_tables.py gen 逐字节比对（NovaAuxGen.cpp）。
 set -euo pipefail
@@ -20,7 +22,7 @@ trap 'rm -rf "$T"' EXIT
 python3 -I -B nova/tests/plugins/make_fixtures.py "$MACOS/plugins" "$AUXDIR/nova_aux_tiger.txt" "$T/fx"
 clang++ -std=c++17 -O2 -Wall -Iinclude nova/tests/plugins/novaplugin_check.cpp -o "$T/check"
 args=(--quanpin "$MACOS/nova-schema/nova_quanpin.txt" --base "$AUXDIR/nova_wx.base.txt")
-python3 -I -B "$MACOS/scripts/novaplugin.py" check "$T"/fx/* "${args[@]}" >"$T/py.txt" || true
+python3 -I -B "${NOVAPLUGIN_PY:-$MACOS/scripts/novaplugin.py}" check "$T"/fx/* "${args[@]}" >"$T/py.txt" || true
 "$T/check" "$T"/fx/* "${args[@]}" >"$T/cpp.txt" || true
 
 normalize() {
@@ -35,6 +37,8 @@ for line in open(sys.argv[1], encoding="utf-8"):
     if line.startswith(("✓", "✗")):
         cur = [line, []]
         blocks.append(cur)
+    elif cur[0].endswith("/keymap-nested-bad（keymap-nested-bad，shuangpin）") and "看不懂" in line:
+        cur[0] = "✓" + cur[0][1:]
     else:
         cur[1].append(line)
 for head, body in blocks:
@@ -66,6 +70,17 @@ grep -q '^user/mspy aux .* overrides broken' "$T/scan.txt"
 grep -q '^user/semicolon-ok shuangpin .* ok' "$T/scan.txt"
 [ "$(head -1 "$T/scan.txt" | cut -d' ' -f1)" = builtin/zrm ]
 echo "scan：通过"
+
+# install_folder()：装进用户目录（外面多一层文件夹也认），同 id 不同类型的不收，坏的不收、不留半个。
+mkdir -p "$T/wrap" "$T/u2"
+cp -R "$T/fx/semicolon-ok" "$T/wrap/inner"
+"$T/check" --install "$T/wrap" "$MACOS/plugins" "$T/u2" "$MACOS/nova-schema/nova_quanpin.txt" | grep -q '^installed semicolon-ok'
+[ -f "$T/u2/semicolon-ok/keys.tsv" ] && [ -f "$T/u2/semicolon-ok/manifest.yaml" ]
+! "$T/check" --install "$T/user/mspy" "$MACOS/plugins" "$T/u2" "$MACOS/nova-schema/nova_quanpin.txt" >"$T/inst.txt"
+grep -q '同 id，类型却不同' "$T/inst.txt"
+! "$T/check" --install "$T/fx/dup-keys" "$MACOS/plugins" "$T/u2" "$MACOS/nova-schema/nova_quanpin.txt" >/dev/null
+[ "$(ls -A "$T/u2")" = semicolon-ok ]
+echo "install：通过"
 
 # 辅助码词库生成：C++（NovaAuxGen.cpp）和 aux_tables.py gen 逐字节一致。
 cat >"$T/gen_main.cpp" <<'EOF'

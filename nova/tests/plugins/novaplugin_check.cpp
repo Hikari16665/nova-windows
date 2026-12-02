@@ -3,6 +3,7 @@
 //
 //   novaplugin_check <插件文件夹>... [--quanpin nova_quanpin.txt] [--base nova_wx.base.txt]
 //   novaplugin_check --scan <内置目录> <用户目录>     列出 scan() 的结果（id、类型、能不能用）
+//   novaplugin_check --install <插件文件夹> <内置目录> <用户目录> <nova_quanpin.txt>   install_folder()
 #include <NovaPlugins.h>
 
 #include <iostream>
@@ -19,6 +20,16 @@ int main(int argc, char** argv) {
         std::cout << "    " << e << "\n";
     }
     return 0;
+  }
+  if (args.size() == 5 && args[0] == "--install") {
+    std::vector<np::Plugin> builtins;
+    for (const auto& p : np::scan(args[2], ""))
+      builtins.push_back(p);
+    const auto syl = np::load_syllables(args[4]);
+    const auto r = np::install_folder(np::plugin_root(args[1]), args[3], builtins, syl ? &*syl : nullptr,
+                                      [] { return std::optional<np::BaseChars>(); });
+    std::cout << (r.ok ? "installed " + r.plugin.id : "rejected") << "\n" << r.message() << "\n";
+    return r.ok ? 0 : 1;
   }
   std::optional<np::Syllables> syllables;
   std::optional<np::BaseChars> base;

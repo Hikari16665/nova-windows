@@ -70,6 +70,7 @@ make("unreachable-block", sp("unreachable-block", "unreachable:\n  - zhuang\n  -
 make("unreachable-scalar", sp("unreachable-scalar", "unreachable: den\nkeymap: abc\n"), {"keys.tsv": FLYPY})
 make("keymap-ok", sp("keymap-ok", "keymap:\n  initials: {zh: v, ch: i, sh: u}\n  finals: {iu: q}\n"),
      {"keys.tsv": FLYPY})
+make("keymap-nested-bad", sp("keymap-nested-bad", "keymap:\n  initials: {zh}\n"), {"keys.tsv": FLYPY})
 make("not-utf8", sp("not-utf8"), {"keys.tsv": b"aa\ta\n\xff\xfe\tb\n"})
 make("no-keys", sp("no-keys"), {"other.txt": "x"})
 
