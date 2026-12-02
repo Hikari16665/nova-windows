@@ -40,6 +40,7 @@ enum : int {
   IDC_MANAGE = 161,
   IDC_INLINE = 170,
   IDC_CAPS_SHIFT = 171,
+  IDC_OVERVIEW_MODE = 172,
   IDC_PLUGIN_LIST = 180,
   IDC_PLUGIN_IMPORT = 181,
   IDC_DELETE = 182,
@@ -82,7 +83,7 @@ struct Window {
   HWND toggles[std::size(nova::kToggles)] = {};
   HWND hotkeys[std::size(nova::kHotkeys)] = {};
   HWND hotkey_status = NULL;
-  HWND inline_candidate = NULL, caps_shift = NULL;
+  HWND inline_candidate = NULL, caps_shift = NULL, overview_mode = NULL;
 
   // 插件页
   HWND list = NULL, details = NULL, problems = NULL;
@@ -594,7 +595,8 @@ void on_list_changed(const NMLISTVIEW* nm) {
   const auto p = g->plugins[index];
   const bool on = ((nm->uNewState & LVIS_STATEIMAGEMASK) >> 12) == 2;
   nova::set_plugin_enabled(u8tow(p.id), on);
-  if (p.type == "dict") {
+  if (p.type == "dict" || p.type == "theme" || p.type == "keymap" ||
+      p.type == "phrase" || p.type == "hook") {
     nova::bump_plugins_gen();
     notify_server();
     set_plugin_status(
@@ -616,6 +618,17 @@ std::filesystem::path help_path() {
   return WeaselSharedDataPath() / L"help.html";
 }
 
+struct OverviewModeOption {
+  const wchar_t* id;
+  const wchar_t* label;
+};
+
+constexpr OverviewModeOption kOverviewModes[] = {
+    {L"auto", L"默认（自动）"},
+    {L"focus_only", L"仅焦点或辅码"},
+    {L"off", L"关闭"},
+};
+
 void sync_options() {
   for (size_t i = 0; i < std::size(nova::kToggles); ++i)
     Button_SetCheck(g->toggles[i], nova::toggle(nova::kToggles[i])
@@ -628,6 +641,15 @@ void sync_options() {
                   nova::inline_candidate() == 1 ? BST_CHECKED : BST_UNCHECKED);
   Button_SetCheck(g->caps_shift,
                   nova::caps_shift_to_chinese() ? BST_CHECKED : BST_UNCHECKED);
+  const std::wstring ov = nova::overview_mode();
+  int ov_sel = 0;
+  for (int i = 0; i < (int)std::size(kOverviewModes); ++i) {
+    if (ov == kOverviewModes[i].id) {
+      ov_sel = i;
+      break;
+    }
+  }
+  ComboBox_SetCurSel(g->overview_mode, ov_sel);
 }
 
 void build() {
@@ -734,6 +756,14 @@ void build() {
                       L"大写锁定时单按 Shift：关掉大写锁定，切回中文",
                       BS_AUTOCHECKBOX | WS_TABSTOP, x, y, wd, 24,
                       IDC_CAPS_SHIFT);
+  y += 28;
+  label(kOptionsPage, L"自动展开备选：", x, y + 3, 105, 20);
+  g->overview_mode =
+      add(kOptionsPage, WC_COMBOBOXW, L"",
+          CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, x + 108, y, 180, 120,
+          IDC_OVERVIEW_MODE);
+  for (const auto& m : kOverviewModes)
+    ComboBox_AddString(g->overview_mode, m.label);
   y += 30;
   label(kOptionsPage, L"中英切换：单按 Shift。", x, y, wd, 20);
 
@@ -874,6 +904,16 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         const int sel = ComboBox_GetCurSel(g->aux);
         if (sel >= 0 && sel < (int)g->aux_ids.size() && !g->builder.running())
           start_aux(g->aux_ids[sel]);
+        return 0;
+      }
+      if (id == IDC_OVERVIEW_MODE) {
+        if (HIWORD(wp) != CBN_SELCHANGE)
+          break;
+        const int sel = ComboBox_GetCurSel(g->overview_mode);
+        if (sel >= 0 && sel < (int)std::size(kOverviewModes)) {
+          nova::set_overview_mode(kOverviewModes[sel].id);
+          notify_server();
+        }
         return 0;
       }
       if (HIWORD(wp) != BN_CLICKED)

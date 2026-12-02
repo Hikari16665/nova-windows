@@ -668,6 +668,9 @@ void RimeWithWeaselHandler::_ApplyNovaOptions(RimeSessionId session_id) {
   rime_api->set_property(session_id, "nova_layout_dir",
                          m_nova_layout_dir.c_str());
   rime_api->set_property(session_id, "nova_dicts", m_nova_dicts.c_str());
+  rime_api->set_property(session_id, "nova_hooks", m_nova_hooks.c_str());
+  rime_api->set_property(session_id, "nova_overview_mode",
+                         wtou8(nova::overview_mode()).c_str());
   rime_api->set_property(session_id, "nova_plugins_gen",
                          std::to_string(nova::plugins_gen()).c_str());
   for (const auto& t : nova::kToggles)
@@ -709,20 +712,27 @@ void RimeWithWeaselHandler::_NovaResolveLayout() {
   m_nova_layout_dir.clear();
   m_nova_layout_type.clear();
   m_nova_dicts.clear();
+  m_nova_hooks.clear();
   m_nova_layout = wtou8(stored);
 
   const auto builtin = WeaselSharedDataPath() / L"plugins";
   const auto user = WeaselUserDataPath() / L"plugins";
-  // 词库插件（type: dict）：收集所有启用的目录，每行一个传给 lua/nova_dicts.lua。
+  // 词库插件（type: dict）和脚本钩子插件（type: hook）：收集所有启用的目录，每行一个传给 lua。
   std::map<std::string, bool> enabled_map;
   for (const auto& kv : nova::plugin_choices())
     enabled_map[wtou8(kv.first)] = kv.second;
   for (const auto& p : nova_plugins::scan(builtin, user)) {
-    if (p.type == "dict" && p.usable() &&
-        nova_plugins::is_enabled(enabled_map, p.id, p.builtin)) {
+    if (!p.usable() ||
+        !nova_plugins::is_enabled(enabled_map, p.id, p.builtin))
+      continue;
+    if (p.type == "dict") {
       if (!m_nova_dicts.empty())
         m_nova_dicts += '\n';
       m_nova_dicts += NovaLuaPath(p.dir);
+    } else if (p.type == "hook") {
+      if (!m_nova_hooks.empty())
+        m_nova_hooks += '\n';
+      m_nova_hooks += NovaLuaPath(p.dir);
     }
   }
 

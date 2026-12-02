@@ -242,6 +242,20 @@ inline void set_caps_shift_to_chinese(bool on) {
   set_reg_dword(L"NovaCapsShiftToChinese", on ? 1 : 0);
 }
 
+// 自动展开备选：auto（默认）/ focus_only（仅焦点或辅码）/ off（关闭）。
+inline std::wstring overview_mode() {
+  const std::wstring v = reg_string(L"NovaOverviewMode");
+  if (v == L"focus_only" || v == L"off")
+    return v;
+  return L"auto";
+}
+
+inline void set_overview_mode(const std::wstring& mode) {
+  const std::wstring v =
+      (mode == L"focus_only" || mode == L"off") ? mode : L"auto";
+  set_reg_string(L"NovaOverviewMode", v);
+}
+
 // 候选里的光标移动：每个动作从几组键里选一组，存在注册表字符串值 NovaKey<动作>，
 // 设给 Rime 的是 kb_<动作>_<预设>（lua/nova_hotkeys.lua），lua 认的预设全都设，选中的为真。
 // 和 Mac 版 NovaOptions.hotkeyActions 对应：Mac 用 Option，Windows 用 Ctrl。
