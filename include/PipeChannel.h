@@ -196,6 +196,13 @@ class PipeChannel : public PipeChannelBase {
     try {
       _WritePipe(pipe, data_sz, pbuff);
     } catch (...) {
+      // Server pipes reply to one client; never "reconnect" (that would open
+      // a client handle to our own pipe, flip client_pipe=true, send our reply
+      // as a fake request to ourselves, and deadlock in FlushFileBuffers).
+      if (!client_pipe) {
+        ClearBufferStream();
+        throw;
+      }
       _Reconnect();
       // Was _WritePipe(_GetPipeHandle(), ...): that passed the address of the
       // handle (HANDLE*) as the handle itself.

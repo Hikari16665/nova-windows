@@ -220,17 +220,23 @@ int ServerImpl::Run() {
   //
   auto listener = [this](PipeMessage msg, PipeServer::Respond resp) -> void {
     const ULONGLONG asked = ::GetTickCount64();
-    std::lock_guard guard(g_api_mutex);
-    const ULONGLONG got = ::GetTickCount64();
-    g_busy_msg = (DWORD)msg.Msg;
-    g_busy_since = got;
-    HandlePipeMessage(msg, resp);
-    g_busy_since = 0;
-    const ULONGLONG done = ::GetTickCount64();
-    if (got - asked > 1000 || done - got > 1000)
-      nova_diag::Write(nova_diag::Format(
-          "ipc: request %lu waited %llu ms for the lock, took %llu ms",
-          (DWORD)msg.Msg, got - asked, done - got));
+    DWORD result = 0;
+    {
+      std::lock_guard guard(g_api_mutex);
+      const ULONGLONG got = ::GetTickCount64();
+      g_busy_msg = (DWORD)msg.Msg;
+      g_busy_since = got;
+      struct BusyReset {
+        ~BusyReset() { g_busy_since = 0; }
+      } reset;
+      result = HandlePipeMessage(msg);
+      const ULONGLONG done = ::GetTickCount64();
+      if (got - asked > 1000 || done - got > 1000)
+        nova_diag::Write(nova_diag::Format(
+            "ipc: request %lu waited %llu ms for the lock, took %llu ms",
+            (DWORD)msg.Msg, got - asked, done - got));
+    }
+    resp(result);
   };
   std::thread(NovaIpcWatchdog, m_hWnd).detach();
   pipeThread = std::make_unique<boost::thread>(
@@ -446,8 +452,7 @@ DWORD ServerImpl::OnNovaAction(WEASEL_IPC_COMMAND uMsg,
   __result = _result;                     \
   }
 
-template <typename _Resp>
-void ServerImpl::HandlePipeMessage(PipeMessage pipe_msg, _Resp resp) {
+DWORD ServerImpl::HandlePipeMessage(PipeMessage pipe_msg) {
   DWORD result;
 
   MAP_PIPE_MSG_HANDLE(pipe_msg.Msg, pipe_msg.wParam, pipe_msg.lParam)
@@ -472,7 +477,7 @@ void ServerImpl::HandlePipeMessage(PipeMessage pipe_msg, _Resp resp) {
   PIPE_MSG_HANDLE(WEASEL_IPC_TRAY_COMMAND, OnCommand);
   END_MAP_PIPE_MSG_HANDLE(result);
 
-  resp(result);
+  return result;
 }
 
 PipeServer::PipeServer(std::wstring&& pn_cmd, SECURITY_ATTRIBUTES* s)
