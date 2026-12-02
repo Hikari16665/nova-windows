@@ -3,6 +3,7 @@
 #include "WeaselTSF.h"
 #include <KeyEvent.h>
 #include "CandidateList.h"
+#include "ResponseParser.h"
 #include <NovaOptions.h>
 #include <resource.h>
 
