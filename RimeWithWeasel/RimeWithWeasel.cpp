@@ -669,6 +669,10 @@ void RimeWithWeaselHandler::_ApplyNovaOptions(RimeSessionId session_id) {
                          m_nova_layout_dir.c_str());
   rime_api->set_property(session_id, "nova_dicts", m_nova_dicts.c_str());
   rime_api->set_property(session_id, "nova_hooks", m_nova_hooks.c_str());
+  rime_api->set_property(session_id, "nova_phrases_dirs",
+                         m_nova_phrases_dirs.c_str());
+  rime_api->set_property(session_id, "nova_keymap_dirs",
+                         m_nova_keymap_dirs.c_str());
   rime_api->set_property(session_id, "nova_overview_mode",
                          wtou8(nova::overview_mode()).c_str());
   rime_api->set_property(session_id, "nova_plugins_gen",
@@ -713,6 +717,8 @@ void RimeWithWeaselHandler::_NovaResolveLayout() {
   m_nova_layout_type.clear();
   m_nova_dicts.clear();
   m_nova_hooks.clear();
+  m_nova_phrases_dirs.clear();
+  m_nova_keymap_dirs.clear();
   m_nova_layout = wtou8(stored);
 
   const auto builtin = WeaselSharedDataPath() / L"plugins";
@@ -733,6 +739,14 @@ void RimeWithWeaselHandler::_NovaResolveLayout() {
       if (!m_nova_hooks.empty())
         m_nova_hooks += '\n';
       m_nova_hooks += NovaLuaPath(p.dir);
+    } else if (p.type == "phrase") {
+      if (!m_nova_phrases_dirs.empty())
+        m_nova_phrases_dirs += '\n';
+      m_nova_phrases_dirs += NovaLuaPath(p.dir);
+    } else if (p.type == "keymap") {
+      if (!m_nova_keymap_dirs.empty())
+        m_nova_keymap_dirs += '\n';
+      m_nova_keymap_dirs += NovaLuaPath(p.dir);
     }
   }
 
