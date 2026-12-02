@@ -65,12 +65,12 @@ Var OldRoot
 Page custom LayoutPage LayoutLeave
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "Nova 星语装好了"
-!define MUI_FINISHPAGE_TEXT "在任务栏的输入法列表里选「Nova 星语」就能用。$\r$\n$\r$\n托盘里的星语图标上点右键，可以换输入方式、打开使用说明。如果刚从旧版升级或覆盖安装，建议注销重新登录让所有已打开的程序加载新版。"
+!define MUI_FINISHPAGE_TEXT "在任务栏输入法列表里选「Nova 星语」就能用。$\r$\n$\r$\n覆盖升级后建议注销重登，让已打开的程序加载新版。"
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\data\help.html"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "打开使用说明"
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
-!define MUI_FINISHPAGE_RUN_TEXT "立即注销以使安装/更新立即生效（请先保存未保存的工作）"
+!define MUI_FINISHPAGE_RUN_TEXT "立即注销并重新登录（请先保存工作）"
 !define MUI_FINISHPAGE_RUN_FUNCTION "LogoffNow"
 !insertmacro MUI_PAGE_FINISH
 
