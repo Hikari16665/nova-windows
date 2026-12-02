@@ -632,8 +632,9 @@ struct Check {
     if (folder_name && !id.empty() && *folder_name != id)
       errors.push_back(u8"文件夹名 " + *folder_name + u8" 和 id " + id + u8" 不一致");
     const std::string type = m.str("type");
-    if (type != "shuangpin" && type != "aux" && type != "table" && type != "dict" && type != "model")
-      errors.push_back(u8"type 只能是 shuangpin | aux | table | dict | model");
+    if (type != "shuangpin" && type != "aux" && type != "table" && type != "dict" && type != "theme" &&
+        type != "keymap" && type != "phrase" && type != "hook" && type != "model")
+      errors.push_back(u8"type 只能是 shuangpin | aux | table | dict | theme | keymap | phrase | hook | model");
     else if (type == "model")
       errors.push_back(u8"模型插件要等 Nova 1.0.6");
     if (const auto* min_nova = m.get("min_nova")) {
@@ -649,6 +650,10 @@ struct Check {
                      : type == "aux"       ? "aux.tsv"
                      : type == "table"     ? "table.tsv"
                      : type == "dict"      ? "words.tsv"
+                     : type == "theme"     ? "theme.yaml"
+                     : type == "keymap"    ? "keys.yaml"
+                     : type == "phrase"    ? "phrases.tsv"
+                     : type == "hook"      ? "hook.lua"
                                            : nullptr;
     if (need) {
       auto it = files.find(need);
@@ -662,6 +667,14 @@ struct Check {
         check_table(it->second);
       else if (type == "dict")
         check_dict(it->second, syllables);
+      else if (type == "theme")
+        check_theme(it->second);
+      else if (type == "keymap")
+        check_keymap(it->second);
+      else if (type == "phrase")
+        check_phrase(it->second);
+      else if (type == "hook")
+        check_hook(it->second);
     }
   }
 
@@ -673,10 +686,11 @@ struct Check {
       return;
     }
     const auto& listed = it->second;
+    const std::string type = manifest.str("type");
     for (const auto& kv : files) {
       const std::string& name = kv.first;
       auto hash = listed.find(name);
-      if (forbidden_extensions().count(lower(path_extension(name))))
+      if (forbidden_extensions().count(lower(path_extension(name))) && !(type == "hook" && name == "hook.lua"))
         errors.push_back(name + u8"：插件只能带数据，不能带脚本或可执行文件");
       else if (hash != listed.end()) {
         if (lower(hash->second) != sha256(kv.second))
@@ -955,6 +969,219 @@ struct Check {
     if (unknown_syl > 0)
       warnings.push_back(u8"有 " + std::to_string(unknown_syl) + u8" 条含非标准音节，加载时会跳过");
   }
+
+  void check_theme(const std::string& data) {
+    const size_t before = errors.size();
+    const auto lines = text_lines(data, "theme.yaml", &errors);
+    if (errors.size() > before)
+      return;
+    bool has_content = false;
+    bool has_name = false;
+    for (const auto& line : lines) {
+      const std::string s = trim(detail::strip_comment(line));
+      if (s.empty())
+        continue;
+      has_content = true;
+      const size_t colon = s.find(':');
+      if (colon != std::string::npos && detail::scalar(s.substr(0, colon)) == "name")
+        has_name = true;
+    }
+    if (!has_content) {
+      errors.push_back(u8"theme.yaml 为空");
+      return;
+    }
+    if (!has_name)
+      errors.push_back(u8"theme.yaml 缺少 name:");
+  }
+
+  void check_keymap(const std::string& data) {
+    const size_t before = errors.size();
+    const auto lines = text_lines(data, "keys.yaml", &errors);
+    if (errors.size() > before)
+      return;
+    bool has_content = false;
+    for (const auto& line : lines) {
+      if (!trim(detail::strip_comment(line)).empty()) {
+        has_content = true;
+        break;
+      }
+    }
+    if (!has_content)
+      errors.push_back(u8"keys.yaml 为空");
+  }
+
+  void check_phrase(const std::string& data) {
+    int count = 0, bad_lines = 0;
+    const auto lines = text_lines(data, "phrases.tsv", &errors);
+    for (size_t index = 0; index < lines.size(); ++index) {
+      const std::string& line = lines[index];
+      if (line.empty() || line[0] == '#')
+        continue;
+      const std::string n = std::to_string(index + 1);
+      const auto parts = split(line, '\t');
+      if (parts.size() != 2 || parts[0].empty() || parts[1].empty()) {
+        if (++bad_lines <= 5)
+          errors.push_back(u8"phrases.tsv 第 " + n + u8" 行：应为「短语<Tab>编码」");
+        continue;
+      }
+      const std::string& code = parts[1];
+      bool ok = true;
+      for (char c : code)
+        ok = ok && c >= 'a' && c <= 'z';
+      if (!ok) {
+        if (++bad_lines <= 5)
+          errors.push_back(u8"phrases.tsv 第 " + n + u8" 行：编码应为小写英文字母，现在是 " + code);
+        continue;
+      }
+      ++count;
+    }
+    if (bad_lines > 5)
+      errors.push_back(u8"phrases.tsv 另有 " + std::to_string(bad_lines - 5) + u8" 行格式不对");
+    if (count == 0)
+      errors.push_back(u8"phrases.tsv 没有有效词条");
+  }
+
+  static std::string strip_lua_comments_and_strings(const std::string& text) {
+    std::string out;
+    out.reserve(text.size());
+    const size_t n = text.size();
+    size_t i = 0;
+    while (i < n) {
+      const char c = text[i];
+      if (c == '-' && i + 1 < n && text[i + 1] == '-') {
+        const size_t j = i + 2;
+        if (j < n && text[j] == '[') {
+          size_t k = j + 1;
+          while (k < n && text[k] == '=')
+            ++k;
+          if (k < n && text[k] == '[') {
+            const size_t eq = k - (j + 1);
+            i = k + 1;
+            while (i < n) {
+              if (text[i] == ']') {
+                size_t m = i + 1;
+                while (m < n && m - (i + 1) < eq && text[m] == '=')
+                  ++m;
+                if (m - (i + 1) == eq && m < n && text[m] == ']') {
+                  i = m + 1;
+                  break;
+                }
+              }
+              ++i;
+            }
+            out += ' ';
+            continue;
+          }
+        }
+        i += 2;
+        while (i < n && text[i] != '\n')
+          ++i;
+        out += ' ';
+      } else if (c == '[') {
+        size_t k = i + 1;
+        while (k < n && text[k] == '=')
+          ++k;
+        if (k < n && text[k] == '[') {
+          const size_t eq = k - (i + 1);
+          i = k + 1;
+          while (i < n) {
+            if (text[i] == ']') {
+              size_t m = i + 1;
+              while (m < n && m - (i + 1) < eq && text[m] == '=')
+                ++m;
+              if (m - (i + 1) == eq && m < n && text[m] == ']') {
+                i = m + 1;
+                break;
+              }
+            }
+            ++i;
+          }
+          out += ' ';
+          continue;
+        }
+        out += c;
+        ++i;
+      } else if (c == '"' || c == '\'') {
+        const char q = c;
+        ++i;
+        while (i < n) {
+          if (text[i] == '\\') {
+            i += 2;
+          } else if (text[i] == q) {
+            ++i;
+            break;
+          } else {
+            ++i;
+          }
+        }
+        out += ' ';
+      } else {
+        out += c;
+        ++i;
+      }
+    }
+    return out;
+  }
+
+  static bool has_lua_global_ref(const std::string& stripped, const char* ident, char next_char) {
+    auto is_ident = [](unsigned char c) {
+      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    };
+    auto is_ws = [](unsigned char c) {
+      return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+    };
+    const size_t len = std::strlen(ident);
+    size_t pos = 0;
+    while ((pos = stripped.find(ident, pos)) != std::string::npos) {
+      if (pos == 0 || !is_ident((unsigned char)stripped[pos - 1])) {
+        size_t j = pos + len;
+        while (j < stripped.size() && is_ws((unsigned char)stripped[j]))
+          ++j;
+        if (j < stripped.size() && stripped[j] == next_char)
+          return true;
+      }
+      pos += len;
+    }
+    return false;
+  }
+
+  void check_hook(const std::string& data) {
+    if (!valid_utf8(data)) {
+      errors.push_back(u8"hook.lua 不是 UTF-8");
+      return;
+    }
+    std::string text = starts_with(data, "\xEF\xBB\xBF") ? data.substr(3) : data;
+    const std::string stripped = strip_lua_comments_and_strings(text);
+    bool has_code = false;
+    for (char c : stripped) {
+      if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\v' && c != '\f') {
+        has_code = true;
+        break;
+      }
+    }
+    if (!has_code) {
+      errors.push_back(u8"hook.lua 为空");
+      return;
+    }
+    struct Rule {
+      const char* label;
+      const char* ident;
+      char next_char;
+    };
+    static const Rule rules[] = {
+        {"os.", "os", '.'},
+        {"io.", "io", '.'},
+        {"package.", "package", '.'},
+        {"require(", "require", '('},
+        {"dofile(", "dofile", '('},
+        {"loadfile(", "loadfile", '('},
+        {"debug.", "debug", '.'},
+    };
+    for (const auto& r : rules) {
+      if (has_lua_global_ref(stripped, r.ident, r.next_char))
+        errors.push_back(std::string(u8"hook.lua 禁止使用沙盒外全局符号：") + r.label);
+    }
+  }
 };
 
 // MARK: - 插件
@@ -987,6 +1214,14 @@ struct Plugin {
       return u8"形码方案";
     if (type == "dict")
       return u8"词库";
+    if (type == "theme")
+      return u8"主题";
+    if (type == "keymap")
+      return u8"键位映射";
+    if (type == "phrase")
+      return u8"短语";
+    if (type == "hook")
+      return u8"Lua 钩子";
     return type;
   }
 };
