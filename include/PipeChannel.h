@@ -34,6 +34,11 @@ class PipeChannelBase {
   /* Try to connect for one time */
   HANDLE _TryConnect();
   size_t _WritePipe(HANDLE p, size_t s, char* b);
+  /* Nova: one read or write. Client pipes are overlapped and give up after
+   * kClientTimeoutMs (returns ERROR_TIMEOUT, the handle must be dropped), so a
+   * stuck NovaServer can no longer freeze the app that is typing
+   * (nova-windows#18). Server pipes stay synchronous. */
+  DWORD _Io(HANDLE pipe, bool write, void* buf, DWORD len, DWORD* done);
   void _FinalizePipe(HANDLE& p);
   void _Receive(HANDLE pipe, LPVOID msg, size_t rec_len);
   /* Try to get a connection from client */
@@ -61,6 +66,15 @@ class PipeChannelBase {
   const size_t buff_size;
   // Thread-local context for buffer and state
   mutable boost::thread_specific_ptr<ChannelContext> context;
+
+ public:
+  // Longest a client waits for one read or write (and in total for a busy
+  // pipe) before treating NovaServer as unavailable.
+  static constexpr DWORD kClientTimeoutMs = 4000;
+
+ protected:
+  // Set on the client side (handles opened by _TryConnect are overlapped).
+  bool client_pipe = false;
 
  private:
   /* Security attributes */

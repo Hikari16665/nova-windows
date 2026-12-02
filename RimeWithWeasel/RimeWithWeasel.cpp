@@ -12,6 +12,7 @@
 #include <regex>
 #include <rime_api.h>
 #include <NovaOptions.h>
+#include <NovaPlugins.h>
 
 #define TRANSPARENT_COLOR 0x00000000
 
@@ -141,6 +142,10 @@ void RimeWithWeaselHandler::Initialize() {
   if (m_disabled) {
     return;
   }
+
+  // 1.0.5.4 以前的辅助码设置换成插件 id，正在用的方案记成开（只读写注册表）。
+  nova::migrate_plugins();
+  m_nova_layout_key.clear();
 
   LOG(INFO) << "Initializing la rime.";
   LOG(INFO) << "calling rime_api->initialize";
@@ -312,6 +317,7 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
     for (const auto& pair : m_session_status_map)
       if (pair.second.session_id)
         _ApplyNovaOptions(pair.second.session_id);
+    _NovaRefreshInline();
   }
   if (_NovaLeftShift(keyEvent, session_id)) {
     _Respond(ipc_id, eat);
@@ -644,12 +650,23 @@ void RimeWithWeaselHandler::EndMaintenance() {
 }
 
 // 单选组每一项都设，选中的为真；和 Mac 版 NovaOptions.all 一样。
+// 打法：开关 zrm、quanpin 和会话属性 nova_layout（插件 id）、nova_layout_dir、nova_plugins_gen，
+// 旧的单选开关 flypy mspy sogou 一律关（lua 还认它们，免得和 nova_layout 打架）。和 Mac 版 NovaOptions.all、
+// NovaOptions.properties 一样。
 void RimeWithWeaselHandler::_ApplyNovaOptions(RimeSessionId session_id) {
   if (!session_id)
     return;
-  const std::wstring cur = nova::layout();
-  for (const auto& l : nova::kLayouts)
-    rime_api->set_option(session_id, l.option, Bool(cur == l.key));
+  _NovaResolveLayout();
+  const std::string& cur = m_nova_layout;
+  rime_api->set_option(session_id, "zrm", Bool(cur == "zrm"));
+  rime_api->set_option(session_id, "quanpin", Bool(cur == "quanpin"));
+  for (const char* legacy : {"flypy", "mspy", "sogou"})
+    rime_api->set_option(session_id, legacy, False);
+  rime_api->set_property(session_id, "nova_layout", cur.c_str());
+  rime_api->set_property(session_id, "nova_layout_dir",
+                         m_nova_layout_dir.c_str());
+  rime_api->set_property(session_id, "nova_plugins_gen",
+                         std::to_string(nova::plugins_gen()).c_str());
   for (const auto& t : nova::kToggles)
     rime_api->set_option(session_id, t.option, Bool(nova::toggle(t)));
   for (const auto& a : nova::kHotkeys) {
@@ -661,6 +678,75 @@ void RimeWithWeaselHandler::_ApplyNovaOptions(RimeSessionId session_id) {
                            Bool(strcmp(a.rime_presets[i], chosen) == 0));
     }
   }
+}
+
+// lua 用 io.open 读插件，Windows 上它按系统代码页解释路径：路径里有中文（用户名）时换成 8.3 短路径。
+static std::string NovaLuaPath(const std::filesystem::path& dir) {
+  std::wstring w = dir.wstring();
+  bool ascii = true;
+  for (wchar_t c : w)
+    ascii = ascii && c < 0x80;
+  if (!ascii) {
+    wchar_t buf[MAX_PATH * 2] = {0};
+    const DWORD n = GetShortPathNameW(w.c_str(), buf, (DWORD)std::size(buf));
+    if (n > 0 && n < std::size(buf))
+      w = buf;
+  }
+  if (!w.empty() && w.back() != L'\\' && w.back() != L'/')
+    w += L'\\';
+  return wtou8(w);
+}
+
+void RimeWithWeaselHandler::_NovaResolveLayout() {
+  const std::wstring stored = nova::layout();
+  const std::wstring key = stored + L"|" + std::to_wstring(nova::plugins_gen());
+  if (key == m_nova_layout_key)
+    return;
+  m_nova_layout_key = key;
+  m_nova_layout_dir.clear();
+  m_nova_layout = wtou8(stored);
+  if (stored == L"zrm" || stored == L"quanpin")
+    return;
+  // 选着的插件没了、文件坏了：用自然码（和 Mac 版 NovaOptions.layout 一样）。
+  const auto plugin = nova_plugins::find_usable(
+      WeaselSharedDataPath() / L"plugins", WeaselUserDataPath() / L"plugins",
+      m_nova_layout, "shuangpin");
+  if (!plugin) {
+    LOG(WARNING) << "Nova: layout plugin " << m_nova_layout
+                 << " is missing or broken, using zrm.";
+    m_nova_layout = "zrm";
+    return;
+  }
+  m_nova_layout_dir = NovaLuaPath(plugin->dir);
+  LOG(INFO) << "Nova: layout " << m_nova_layout << " from "
+            << (plugin->builtin ? "builtin" : "user") << " plugin "
+            << m_nova_layout_dir;
+}
+
+bool RimeWithWeaselHandler::_NovaInlineOverride(UIStyle& style) {
+  const int v = nova::inline_candidate();
+  if (v < 0)
+    return false;
+  const bool inline_preedit = v == 1;
+  const auto preedit_type =
+      inline_preedit ? UIStyle::PREVIEW : m_base_style.preedit_type;
+  const bool changed = style.inline_preedit != inline_preedit ||
+                       style.preedit_type != preedit_type;
+  style.inline_preedit = inline_preedit;
+  style.preedit_type = preedit_type;
+  return changed;
+}
+
+void RimeWithWeaselHandler::_NovaRefreshInline() {
+  for (auto& pair : m_session_status_map) {
+    if (!pair.second.session_id)
+      continue;
+    _LoadAppInlinePreeditSet(pair.first, true);
+    _UpdateInlinePreeditStatus(pair.first);
+    pair.second.__synced = false;
+  }
+  if (m_ui && m_session_status_map.count(m_active_session))
+    m_ui->style() = get_session_status(m_active_session).style;
 }
 
 void RimeWithWeaselHandler::SetOption(WeaselSessionId ipc_id,
@@ -843,6 +929,7 @@ void RimeWithWeaselHandler::_LoadAppInlinePreeditSet(WeaselSessionId ipc_id,
       rime_api->free_status(&status);
     }
   }
+  _NovaInlineOverride(session_status.style);
   if (session_status.style.inline_preedit != inline_preedit)
     _UpdateInlinePreeditStatus(ipc_id);
 }

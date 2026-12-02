@@ -135,6 +135,16 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   bool m_global_ascii_mode;
   std::atomic<bool> m_nova_dirty{false};
   void _ApplyNovaOptions(RimeSessionId session_id);
+  // 现在的打法（双拼插件 id、zrm 或 quanpin）和插件的文件夹（给 lua 的 nova_layout_dir，以 \ 结尾）。
+  // 按注册表的打法和 NovaPluginsGen 缓存，变了才重新找（只读一个插件文件夹）。
+  void _NovaResolveLayout();
+  std::wstring m_nova_layout_key;
+  std::string m_nova_layout = "zrm";
+  std::string m_nova_layout_dir;
+  // 设置里的「内嵌候选」（nova-macos#26）：设过就盖住 style/inline_preedit。返回 style 变没变。
+  bool _NovaInlineOverride(weasel::UIStyle& style);
+  // 「内嵌候选」改了以后，所有会话重新算一遍 inline_preedit。
+  void _NovaRefreshInline();
   // 全拼输入中左 Shift 切英文：先上屏用户实际打的字母（git 不是 yit），和 macOS 的
   // SquirrelInputController 一致。按下时刻为 0 表示这次左 Shift 没被 Nova 接管。
   bool _NovaQuanpinComposing(RimeSessionId session_id);

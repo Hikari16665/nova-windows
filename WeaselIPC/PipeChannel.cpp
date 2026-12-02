@@ -40,8 +40,14 @@ bool PipeChannelBase::_Ensure() {
 
 HANDLE PipeChannelBase::_Connect(const wchar_t* name) {
   HANDLE pipe = INVALID_HANDLE_VALUE;
-  while (_Invalid(pipe = _TryConnect()))
+  // Nova: all instances busy (server stuck): give up after kClientTimeoutMs
+  // instead of looping forever on the app's UI thread (nova-windows#18).
+  const ULONGLONG start = ::GetTickCount64();
+  while (_Invalid(pipe = _TryConnect())) {
+    if (::GetTickCount64() - start > kClientTimeoutMs)
+      _ThrowCode(ERROR_PIPE_BUSY);
     ::WaitNamedPipe(name, 500);
+  }
   DWORD mode = PIPE_READMODE_MESSAGE;
   if (!SetNamedPipeHandleState(pipe, &mode, NULL, NULL)) {
     _ThrowLastError;
@@ -57,9 +63,10 @@ void PipeChannelBase::_Reconnect() {
 
 HANDLE PipeChannelBase::_TryConnect() {
   auto pipe = ::CreateFile(pname.c_str(), GENERIC_READ | GENERIC_WRITE, 0, NULL,
-                           OPEN_EXISTING, 0, NULL);
+                           OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
   if (!_Invalid(pipe)) {
     // connected to the pipe
+    client_pipe = true;
     return pipe;
   }
   // being busy is not really an error since we just need to wait.
@@ -68,9 +75,49 @@ HANDLE PipeChannelBase::_TryConnect() {
   return INVALID_HANDLE_VALUE;
 }
 
+DWORD PipeChannelBase::_Io(HANDLE pipe,
+                           bool write,
+                           void* buf,
+                           DWORD len,
+                           DWORD* done) {
+  *done = 0;
+  if (!client_pipe) {
+    const BOOL ok = write ? ::WriteFile(pipe, buf, len, done, NULL)
+                          : ::ReadFile(pipe, buf, len, done, NULL);
+    return ok ? ERROR_SUCCESS : ::GetLastError();
+  }
+  OVERLAPPED ov = {};
+  ov.hEvent = ::CreateEventW(NULL, TRUE, FALSE, NULL);
+  if (!ov.hEvent)
+    return ::GetLastError();
+  BOOL ok = write ? ::WriteFile(pipe, buf, len, NULL, &ov)
+                  : ::ReadFile(pipe, buf, len, NULL, &ov);
+  DWORD err = ok ? ERROR_SUCCESS : ::GetLastError();
+  if (ok || err == ERROR_IO_PENDING) {
+    if (!ok && ::WaitForSingleObject(ov.hEvent, kClientTimeoutMs) == WAIT_TIMEOUT) {
+      ::CancelIoEx(pipe, &ov);
+      ::GetOverlappedResult(pipe, &ov, done, TRUE);  // wait for the cancel
+      ::CloseHandle(ov.hEvent);
+      *done = 0;
+      return ERROR_TIMEOUT;
+    }
+    ok = ::GetOverlappedResult(pipe, &ov, done, FALSE);
+    err = ok ? ERROR_SUCCESS : ::GetLastError();
+  }
+  ::CloseHandle(ov.hEvent);
+  return err;
+}
+
 size_t PipeChannelBase::_WritePipe(HANDLE pipe, size_t s, char* b) {
-  DWORD lwritten;
-  if (!::WriteFile(pipe, b, s, &lwritten, NULL) || lwritten <= 0) {
+  DWORD lwritten = 0;
+  const DWORD err = _Io(pipe, true, b, (DWORD)s, &lwritten);
+  if (err == ERROR_TIMEOUT) {
+    // The server stopped reading: drop this connection, reconnect next time.
+    _FinalizePipe(*_GetPipeHandle());
+    _ThrowCode(err);
+  }
+  if (err != ERROR_SUCCESS || lwritten <= 0) {
+    ::SetLastError(err);
     _ThrowLastError;
   }
   ::FlushFileBuffers(pipe);
@@ -86,16 +133,22 @@ void PipeChannelBase::_FinalizePipe(HANDLE& p) {
 }
 
 void PipeChannelBase::_Receive(HANDLE pipe, LPVOID msg, size_t rec_len) {
-  DWORD lread;
-  BOOL success = ::ReadFile(pipe, msg, rec_len, &lread, NULL);
-  if (!success) {
-    _ThrowIfNot(ERROR_MORE_DATA);
+  DWORD lread = 0;
+  DWORD err = _Io(pipe, false, msg, (DWORD)rec_len, &lread);
+  if (err != ERROR_SUCCESS) {
+    if (err != ERROR_MORE_DATA) {
+      if (err == ERROR_TIMEOUT && client_pipe)
+        _FinalizePipe(*_GetPipeHandle());  // reply may still come: drop it
+      _ThrowCode(err);
+    }
 
     auto ctx = _GetContext();
     memset(ctx->buffer.get(), 0, buff_size);
-    success = ::ReadFile(pipe, ctx->buffer.get(), buff_size, &lread, NULL);
-    if (!success) {
-      _ThrowLastError;
+    err = _Io(pipe, false, ctx->buffer.get(), (DWORD)buff_size, &lread);
+    if (err != ERROR_SUCCESS) {
+      if (err == ERROR_TIMEOUT && client_pipe)
+        _FinalizePipe(*_GetPipeHandle());
+      _ThrowCode(err);
     }
   }
   _GetContext()->has_body = false;

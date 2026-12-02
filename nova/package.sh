@@ -16,6 +16,8 @@
 #      去掉鼠须管的 squirrel.yaml，加上小狼毫的 weasel.yaml 和使用说明 help.html。
 #      词库是在 Mac 上编的；Windows 上用同一份 .bin，200 句逐键回放和 Mac 输出一致。
 #      nova_aux/ 里的词条表在 Mac 上是 xz 压缩的；Windows 版没有 xz 解压，解开后再打包（安装包本身用 LZMA 压缩）。
+#      内置插件（plugins/<id>/，双拼方案的 keys.tsv、辅助码的 aux.tsv，见 nova-macos docs/plugins.md）随 SharedSupport
+#      原样带上，装进 data\plugins\（rime 的共享目录，lua/nova_quanpin.lua 找插件时也看这里）。
 #   4. makensis output/nova.nsi。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -78,9 +80,16 @@ rsync -a --exclude squirrel.yaml --exclude installation.yaml --exclude user.yaml
 cp output/data/weasel.yaml nova/help.html "$D/"
 xz -dc "$D/nova_aux/nova_wx.base.xz" >"$D/nova_aux/nova_wx.base.txt"
 rm "$D/nova_aux/nova_wx.base.xz"
-for f in nova_wx.base.txt flypy.txt moqi.txt; do
-  [ -s "$D/nova_aux/$f" ] || { echo "缺少辅助码数据 nova_aux/$f"; exit 1; }
+[ -s "$D/nova_aux/nova_wx.base.txt" ] || { echo "缺少辅助码数据 nova_aux/nova_wx.base.txt"; exit 1; }
+# 插件：老用户的打法、辅助码都要在（小鹤、微软、搜狗没了会悄悄回到自然码）。
+for f in zrm/keys.tsv flypy/keys.tsv mspy/keys.tsv sogou/keys.tsv aux-zrm/aux.tsv aux-flypy/aux.tsv aux-moqi/aux.tsv; do
+  [ -s "$D/plugins/$f" ] || { echo "缺少内置插件 plugins/$f（nova-macos 要先用 scripts/build-nova.sh 编出带插件的 app）"; exit 1; }
 done
+grep -q 'nova_layout' "$D/lua/nova_quanpin.lua" || { echo "nova-macos 的 lua 还不认插件（nova_layout），和这个版本的 Windows 前端对不上"; exit 1; }
+# SharedSupport 里的方案比 nova-macos 源码旧时提醒一下（打出来的包用的是 SharedSupport 里的）。
+cmp -s "$D/nova.schema.yaml" "$MACOS/nova-schema/nova.schema.yaml" ||
+  echo "注意：SharedSupport 的 nova.schema.yaml 和 nova-macos/nova-schema 里的不一样，nova-macos 可能要重新 build-nova.sh"
+echo "内置插件 $(ls "$D/plugins" | wc -l | tr -d ' ') 个"
 echo "数据 $(du -sh "$D" | cut -f1)"
 
 echo "== 打包"
