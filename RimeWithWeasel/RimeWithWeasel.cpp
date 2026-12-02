@@ -673,6 +673,8 @@ void RimeWithWeaselHandler::_ApplyNovaOptions(RimeSessionId session_id) {
                          m_nova_phrases_dirs.c_str());
   rime_api->set_property(session_id, "nova_keymap_dirs",
                          m_nova_keymap_dirs.c_str());
+  rime_api->set_property(session_id, "nova_algebra_dirs",
+                         m_nova_algebra_dirs.c_str());
   rime_api->set_property(session_id, "nova_overview_mode",
                          wtou8(nova::overview_mode()).c_str());
   rime_api->set_property(session_id, "nova_plugins_gen",
@@ -719,6 +721,7 @@ void RimeWithWeaselHandler::_NovaResolveLayout() {
   m_nova_hooks.clear();
   m_nova_phrases_dirs.clear();
   m_nova_keymap_dirs.clear();
+  m_nova_algebra_dirs.clear();
   m_nova_layout = wtou8(stored);
 
   const auto builtin = WeaselSharedDataPath() / L"plugins";
@@ -747,6 +750,10 @@ void RimeWithWeaselHandler::_NovaResolveLayout() {
       if (!m_nova_keymap_dirs.empty())
         m_nova_keymap_dirs += '\n';
       m_nova_keymap_dirs += NovaLuaPath(p.dir);
+    } else if (p.type == "algebra") {
+      if (!m_nova_algebra_dirs.empty())
+        m_nova_algebra_dirs += '\n';
+      m_nova_algebra_dirs += NovaLuaPath(p.dir);
     }
   }
 

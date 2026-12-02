@@ -30,14 +30,14 @@ constexpr ULONG_PTR kCopyImport = 0x4E4F5641;   // WM_COPYDATA 的 dwData：要�
 
 enum : int {
   IDC_TAB = 100,
-  IDC_TOGGLE = 120,  // 120…128，顺序同 nova::kToggles
+  IDC_TOGGLE = 120,  // 120…125，顺序同 nova::kToggles 前 6 项
   IDC_OPEN_DIR = 140,
   IDC_RELOAD = 141,
   IDC_OPEN_HELP = 142,
   IDC_EXPORT_LOGS = 143,
-  IDC_HOTKEY = 150,  // 150…153，顺序同 nova::kHotkeys
   IDC_AUX = 160,
   IDC_MANAGE = 161,
+  IDC_OPTIONS_MANAGE = 162,
   IDC_INLINE = 170,
   IDC_CAPS_SHIFT = 171,
   IDC_OVERVIEW_MODE = 172,
@@ -80,9 +80,7 @@ struct Window {
   HWND stages[nova_aux::kStageCount] = {};
   HWND manage = NULL, manage_hint = NULL;
 
-  HWND toggles[std::size(nova::kToggles)] = {};
-  HWND hotkeys[std::size(nova::kHotkeys)] = {};
-  HWND hotkey_status = NULL;
+  HWND toggles[6] = {};
   HWND inline_candidate = NULL, caps_shift = NULL, overview_mode = NULL;
 
   // 插件页
@@ -596,7 +594,7 @@ void on_list_changed(const NMLISTVIEW* nm) {
   const bool on = ((nm->uNewState & LVIS_STATEIMAGEMASK) >> 12) == 2;
   nova::set_plugin_enabled(u8tow(p.id), on);
   if (p.type == "dict" || p.type == "theme" || p.type == "keymap" ||
-      p.type == "phrase" || p.type == "hook") {
+      p.type == "phrase" || p.type == "hook" || p.type == "algebra") {
     nova::bump_plugins_gen();
     notify_server();
     set_plugin_status(
@@ -630,12 +628,10 @@ constexpr OverviewModeOption kOverviewModes[] = {
 };
 
 void sync_options() {
-  for (size_t i = 0; i < std::size(nova::kToggles); ++i)
+  for (size_t i = 0; i < std::size(g->toggles); ++i)
     Button_SetCheck(g->toggles[i], nova::toggle(nova::kToggles[i])
                                        ? BST_CHECKED
                                        : BST_UNCHECKED);
-  for (size_t i = 0; i < std::size(nova::kHotkeys); ++i)
-    ComboBox_SetCurSel(g->hotkeys[i], (int)nova::hotkey(nova::kHotkeys[i]));
   // 内嵌候选没设过时按安装包的 weasel.yaml（style/inline_preedit: false）显示成关。
   Button_SetCheck(g->inline_candidate,
                   nova::inline_candidate() == 1 ? BST_CHECKED : BST_UNCHECKED);
@@ -701,22 +697,18 @@ void build() {
       label(kLayoutPage, L"更多方案在「插件」页打开", x, top, wd, 20);
 
   // 选项
-  // 前五个是通用/双拼开关，后面是全拼专用（全拼补全、模糊音），中间加一行小标题。
+  // 前五个是通用/双拼开关，第 6 个是全拼补全（只在全拼下生效），中间加一行小标题。
   const wchar_t* toggle_names[] = {
       L"全角字符",
       L"中文状态下用英文标点",
       L"中英混输：打英文单词出英文（github、readme）",
       L"双拼简拼：只打一个声母也出字（l 出「了」，句末的 l 也算）",
       L"始终列出最后一个词的备选：数字键直接选，不用先移过去",
-      L"全拼补全：没打完也出候选",
-      L"模糊音：平翘舌（zh/z、ch/c、sh/s）",
-      L"模糊音：前后鼻音（an/ang、en/eng、in/ing、ian/iang、uan/uang）",
-      L"模糊音：n/l",
-      L"模糊音：f/h",
-      L"模糊音：r/l"};
-  static_assert(std::size(toggle_names) == std::size(nova::kToggles));
+      L"全拼补全：没打完也出候选"};
+  static_assert(std::size(toggle_names) == std::size(g->toggles));
+  static_assert(std::size(toggle_names) <= std::size(nova::kToggles));
   int y = top;
-  for (size_t i = 0; i < std::size(nova::kToggles); ++i) {
+  for (size_t i = 0; i < std::size(toggle_names); ++i) {
     if (i == 5) {
       y += 4;
       label(kOptionsPage, L"全拼（只在全拼下生效，默认关）", x, y, wd, 20, true);
@@ -727,23 +719,14 @@ void build() {
                         wd - 8, 22, IDC_TOGGLE + (int)i);
     y += 23;
   }
-  // 候选里的光标移动：每个动作一个下拉框，两列。两个动作不能用同一组键，选了被占着的会退回去并提示。
-  y += 8;
-  label(kOptionsPage, L"候选里的光标移动", x, y, wd, 20, true);
+  // 方言模糊音与自定义键位已移至「插件」页。
+  y += 10;
+  label(kOptionsPage, L"方言模糊音与自定义键位已移至「插件」页，开关即时生效", x, y,
+        wd, 20);
   y += 24;
-  for (size_t i = 0; i < std::size(nova::kHotkeys); ++i) {
-    const auto& a = nova::kHotkeys[i];
-    const int cx = x + (int)(i % 2) * 235, cy = y + (int)(i / 2) * 48;
-    label(kOptionsPage, a.name, cx, cy, 225, 18);
-    g->hotkeys[i] = add(kOptionsPage, WC_COMBOBOXW, L"",
-                        CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, cx, cy + 18,
-                        225, 160, IDC_HOTKEY + (int)i);
-    for (size_t k = 0; k < a.preset_count; ++k)
-      ComboBox_AddString(g->hotkeys[i], a.presets[k].name);
-  }
-  y += 2 * 48;
-  g->hotkey_status = label(kOptionsPage, L"", x, y, wd, 18);
-  y += 32;
+  add(kOptionsPage, L"BUTTON", L"管理插件…", BS_PUSHBUTTON | WS_TABSTOP, x, y,
+      120, 28, IDC_OPTIONS_MANAGE);
+  y += 40;
   // 输入框与按键：前端自己处理的开关（nova-macos#26、#27），都默认关。
   label(kOptionsPage, L"输入框与按键", x, y, wd, 20, true);
   y += 24;
@@ -878,26 +861,6 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (nova_theme_ui::OnCommand(hwnd, wp, lp))
         return 0;
       const int id = LOWORD(wp);
-      if (id >= IDC_HOTKEY &&
-          id < IDC_HOTKEY + (int)std::size(nova::kHotkeys)) {
-        if (HIWORD(wp) != CBN_SELCHANGE)
-          break;
-        const auto& a = nova::kHotkeys[id - IDC_HOTKEY];
-        const int sel = ComboBox_GetCurSel((HWND)lp);
-        if (sel < 0)
-          break;
-        if (const auto* other = nova::set_hotkey(a, (size_t)sel)) {
-          const std::wstring text = std::wstring(L"「") + a.presets[sel].name +
-                                    L"」已经用于「" + other->name +
-                                    L"」，先给那一项换一组键。";
-          SetWindowTextW(g->hotkey_status, text.c_str());
-          ComboBox_SetCurSel((HWND)lp, (int)nova::hotkey(a));
-        } else {
-          SetWindowTextW(g->hotkey_status, L"");
-          notify_server();
-        }
-        return 0;
-      }
       if (id == IDC_AUX) {
         if (HIWORD(wp) != CBN_SELCHANGE)
           break;
@@ -923,7 +886,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         notify_server();
         refresh_plugins_list();  // 「正在使用」跟着变
       } else if (id >= IDC_TOGGLE &&
-                 id < IDC_TOGGLE + (int)std::size(nova::kToggles)) {
+                 id < IDC_TOGGLE + (int)std::size(g->toggles)) {
         const auto& t = nova::kToggles[id - IDC_TOGGLE];
         nova::set_toggle(t, Button_GetCheck((HWND)lp) == BST_CHECKED);
         notify_server();
@@ -934,7 +897,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // 输入法 DLL 每次按 Shift 时读注册表，不用通知服务。
         nova::set_caps_shift_to_chinese(Button_GetCheck((HWND)lp) ==
                                         BST_CHECKED);
-      } else if (id == IDC_MANAGE) {
+      } else if (id == IDC_MANAGE || id == IDC_OPTIONS_MANAGE) {
         select_page(kPluginsPage);
       } else if (id == IDC_PLUGIN_IMPORT) {
         choose_import();

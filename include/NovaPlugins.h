@@ -633,8 +633,8 @@ struct Check {
       errors.push_back(u8"文件夹名 " + *folder_name + u8" 和 id " + id + u8" 不一致");
     const std::string type = m.str("type");
     if (type != "shuangpin" && type != "aux" && type != "table" && type != "dict" && type != "theme" &&
-        type != "keymap" && type != "phrase" && type != "hook" && type != "model")
-      errors.push_back(u8"type 只能是 shuangpin | aux | table | dict | theme | keymap | phrase | hook | model");
+        type != "keymap" && type != "phrase" && type != "hook" && type != "algebra" && type != "model")
+      errors.push_back(u8"type 只能是 shuangpin | aux | table | dict | theme | keymap | phrase | hook | algebra | model");
     else if (type == "model")
       errors.push_back(u8"模型插件要等 Nova 1.0.6");
     if (const auto* min_nova = m.get("min_nova")) {
@@ -654,6 +654,7 @@ struct Check {
                      : type == "keymap"    ? "keys.yaml"
                      : type == "phrase"    ? "phrases.tsv"
                      : type == "hook"      ? "hook.lua"
+                     : type == "algebra"   ? "rules.tsv"
                                            : nullptr;
     if (need) {
       auto it = files.find(need);
@@ -675,6 +676,8 @@ struct Check {
         check_phrase(it->second);
       else if (type == "hook")
         check_hook(it->second);
+      else if (type == "algebra")
+        check_algebra(it->second);
     }
   }
 
@@ -1041,6 +1044,76 @@ struct Check {
       errors.push_back(u8"phrases.tsv 没有有效词条");
   }
 
+  void check_algebra(const std::string& data) {
+    int count = 0, bad_lines = 0;
+    const auto lines = text_lines(data, "rules.tsv", &errors);
+    for (size_t index = 0; index < lines.size(); ++index) {
+      const std::string& line = lines[index];
+      if (line.empty() || line[0] == '#')
+        continue;
+      const std::string n = std::to_string(index + 1);
+      const auto parts = split(line, '\t');
+      if ((parts.size() != 3 && parts.size() != 4) || parts[0].empty() || parts[1].empty() || parts[2].empty()) {
+        if (++bad_lines <= 5)
+          errors.push_back(u8"rules.tsv 第 " + n + u8" 行：应为「类型<Tab>原拼写<Tab>目标拼写[<Tab>代价]」");
+        continue;
+      }
+      const std::string& kind = parts[0];
+      const std::string& src = parts[1];
+      const std::string& dst = parts[2];
+      if (kind != "initial" && kind != "final" && kind != "syllable") {
+        if (++bad_lines <= 5)
+          errors.push_back(u8"rules.tsv 第 " + n + u8" 行：类型应为 initial、final 或 syllable，现在是 " + kind);
+        continue;
+      }
+      auto is_lower_ascii = [](const std::string& s) {
+        if (s.empty())
+          return false;
+        for (char c : s)
+          if (c < 'a' || c > 'z')
+            return false;
+        return true;
+      };
+      if (!is_lower_ascii(src) || !is_lower_ascii(dst)) {
+        if (++bad_lines <= 5)
+          errors.push_back(u8"rules.tsv 第 " + n + u8" 行：拼写应为小写英文字母，现在是 " + src + " -> " + dst);
+        continue;
+      }
+      if (parts.size() == 4 && !parts[3].empty()) {
+        const std::string& cost_str = parts[3];
+        int dots = 0;
+        bool num_ok = !cost_str.empty() && cost_str.front() != '.' && cost_str.back() != '.';
+        for (char c : cost_str) {
+          if (c == '.') {
+            if (++dots > 1) {
+              num_ok = false;
+              break;
+            }
+          } else if (c < '0' || c > '9') {
+            num_ok = false;
+            break;
+          }
+        }
+        bool pos = false;
+        if (num_ok) {
+          for (char c : cost_str)
+            if (c >= '1' && c <= '9')
+              pos = true;
+        }
+        if (!num_ok || !pos) {
+          if (++bad_lines <= 5)
+            errors.push_back(u8"rules.tsv 第 " + n + u8" 行：代价应为正数，现在是 " + cost_str);
+          continue;
+        }
+      }
+      ++count;
+    }
+    if (bad_lines > 5)
+      errors.push_back(u8"rules.tsv 另有 " + std::to_string(bad_lines - 5) + u8" 行格式不对");
+    if (count == 0)
+      errors.push_back(u8"rules.tsv 没有有效规则");
+  }
+
   static std::string strip_lua_comments_and_strings(const std::string& text) {
     std::string out;
     out.reserve(text.size());
@@ -1222,6 +1295,8 @@ struct Plugin {
       return u8"短语";
     if (type == "hook")
       return u8"Lua 钩子";
+    if (type == "algebra")
+      return u8"规则";
     return type;
   }
 };
