@@ -44,6 +44,7 @@ enum : int {
   IDC_IMPORT = 181,
   IDC_DELETE = 182,
   IDC_OPEN_PLUGINS = 183,
+  IDC_OPEN_GITHUB = 184,
   IDC_LAYOUT = 2000,  // 2000 起，每个打法一个单选（个数跟着插件变）
 };
 
@@ -54,6 +55,7 @@ enum Page {
   kPluginsPage,
   kHelpPage,
   kAdvancedPage,
+  kAboutPage,
   kPageCount
 };
 
@@ -205,6 +207,8 @@ std::vector<LayoutItem> layout_items() {
     }
   }
   items.insert(items.begin() + at, {"quanpin", L"全拼　可以只打声母，没打完也出候选"});
+  for (const auto& p : nova_store::choices(g->plugins, "table", current))
+    items.push_back({p.id, w(p.name) + (p.description.empty() ? L"" : L"　" + w(p.description))});
   return items;
 }
 
@@ -539,8 +543,8 @@ void delete_selected() {
     return;
   refresh_all();
   // 正在用的被删了：有同 id 的内置插件就回到内置的，没有就回到自然码。
-  if (p.type == "shuangpin" && layout_before == p.id &&
-      !nova_store::find(g->plugins, p.id, "shuangpin")) {
+  if ((p.type == "shuangpin" || p.type == "table") && layout_before == p.id &&
+      !nova_store::find(g->plugins, p.id, p.type)) {
     nova::set_layout(L"zrm");
     refresh_all();
   }
@@ -590,10 +594,17 @@ void on_list_changed(const NMLISTVIEW* nm) {
   const auto p = g->plugins[index];
   const bool on = ((nm->uNewState & LVIS_STATEIMAGEMASK) >> 12) == 2;
   nova::set_plugin_enabled(u8tow(p.id), on);
-  set_plugin_status(
-      (on ? L"已打开「" : L"已关掉「") + w(p.name) + L"」" +
-          (on ? L"，可以在「输入方式」里选了。" : L"，不再出现在「输入方式」里。"),
-      false);
+  if (p.type == "dict") {
+    nova::bump_plugins_gen();
+    notify_server();
+    set_plugin_status(
+        (on ? L"已打开「" : L"已关掉「") + w(p.name) + L"」，立即生效。", false);
+  } else {
+    set_plugin_status(
+        (on ? L"已打开「" : L"已关掉「") + w(p.name) + L"」" +
+            (on ? L"，可以在「输入方式」里选了。" : L"，不再出现在「输入方式」里。"),
+        false);
+  }
   // 列表本身不用重排（勾已经变了），只刷新「输入方式」。
   rebuild_layouts();
   rebuild_aux();
@@ -629,7 +640,8 @@ void build() {
                            (HMENU)(INT_PTR)IDC_TAB, GetModuleHandle(NULL), NULL);
   SendMessageW(g->tab, WM_SETFONT, (WPARAM)g->font, TRUE);
   const wchar_t* titles[kPageCount] = {L"输入方式", L"选项",     L"外观",
-                                       L"插件",     L"使用说明", L"高级"};
+                                       L"插件",     L"使用说明", L"高级",
+                                       L"关于"};
   for (int i = 0; i < kPageCount; ++i) {
     TCITEMW item = {TCIF_TEXT};
     item.pszText = (LPWSTR)titles[i];
@@ -667,11 +679,13 @@ void build() {
       label(kLayoutPage, L"更多方案在「插件」页打开", x, top, wd, 20);
 
   // 选项
-  // 前三个是通用开关，后面是全拼专用（全拼补全、模糊音），中间加一行小标题。
+  // 前五个是通用/双拼开关，后面是全拼专用（全拼补全、模糊音），中间加一行小标题。
   const wchar_t* toggle_names[] = {
       L"全角字符",
       L"中文状态下用英文标点",
       L"中英混输：打英文单词出英文（github、readme）",
+      L"双拼简拼：只打一个声母也出字（l 出「了」，句末的 l 也算）",
+      L"始终列出最后一个词的备选：数字键直接选，不用先移过去",
       L"全拼补全：没打完也出候选",
       L"模糊音：平翘舌（zh/z、ch/c、sh/s）",
       L"模糊音：前后鼻音（an/ang、en/eng、in/ing、ian/iang、uan/uang）",
@@ -681,15 +695,15 @@ void build() {
   static_assert(std::size(toggle_names) == std::size(nova::kToggles));
   int y = top;
   for (size_t i = 0; i < std::size(nova::kToggles); ++i) {
-    if (i == 3) {
-      y += 6;
+    if (i == 5) {
+      y += 4;
       label(kOptionsPage, L"全拼（只在全拼下生效，默认关）", x, y, wd, 20, true);
-      y += 24;
+      y += 22;
     }
     g->toggles[i] = add(kOptionsPage, L"BUTTON", toggle_names[i],
-                        BS_AUTOCHECKBOX | WS_TABSTOP, x + (i >= 3 ? 8 : 0), y,
-                        wd - 8, 24, IDC_TOGGLE + (int)i);
-    y += 26;
+                        BS_AUTOCHECKBOX | WS_TABSTOP, x + (i >= 5 ? 8 : 0), y,
+                        wd - 8, 22, IDC_TOGGLE + (int)i);
+    y += 23;
   }
   // 候选里的光标移动：每个动作一个下拉框，两列。两个动作不能用同一组键，选了被占着的会退回去并提示。
   y += 8;
@@ -733,8 +747,8 @@ void build() {
 
   // 插件：全部插件（内置和导入的），每个一个开关；导入、删除（只能删导入的）。
   label(kPluginsPage,
-        L"插件只含码表数据（双拼方案、辅助码），不带程序。打勾的插件出现在「输入方式」里；"
-        L"导入的插件放在设置文件夹的 plugins 里，和内置的同名时用导入的。",
+        L"插件只含码表数据（双拼方案、形码方案、辅助码、词库），不带程序。打勾的插件出现在"
+        L"「输入方式」里，词库插件即时生效；导入的插件放在设置文件夹的 plugins 里。",
         x, top, wd, 40);
   g->list = add(kPluginsPage, WC_LISTVIEWW, L"",
                 LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP |
@@ -795,6 +809,22 @@ void build() {
   add(kAdvancedPage, L"BUTTON", L"导出日志", BS_PUSHBUTTON | WS_TABSTOP, x,
       top + 228, 160, 30, IDC_EXPORT_LOGS);
   g->export_status = label(kAdvancedPage, L"", x, top + 272, wd, 60);
+
+  // 关于
+  label(kAboutPage, L"Nova 星语输入法", x, top, wd, 24, true);
+  const std::wstring ver = L"版本 " + w(np::kNovaVersion) + L"（Windows x64）";
+  label(kAboutPage, ver.c_str(), x, top + 28, wd, 20);
+  label(kAboutPage,
+        L"整句盲打，一次打对；偶尔打错，按一两个键就能改。\n"
+        L"模型装在本地，打字时不联网，打过的字只留在你的电脑上。",
+        x, top + 60, wd, 44);
+  label(kAboutPage,
+        L"引擎：Rime（小狼毫分支）+ 本地 GPT-2 中文模型\n"
+        L"许可：GPL-3.0 开源\n"
+        L"QQ 交流群：1130358110",
+        x, top + 116, wd, 66);
+  add(kAboutPage, L"BUTTON", L"打开 GitHub 项目主页",
+      BS_PUSHBUTTON | WS_TABSTOP, x, top + 196, 180, 30, IDC_OPEN_GITHUB);
 
   sync_options();
   refresh_all();
@@ -889,6 +919,10 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           nova_log_export::Reveal(r.zip);
       } else if (id == IDC_OPEN_HELP) {
         ShellExecuteW(NULL, L"open", help_path().c_str(), NULL, NULL,
+                      SW_SHOWNORMAL);
+      } else if (id == IDC_OPEN_GITHUB) {
+        ShellExecuteW(NULL, L"open",
+                      L"https://github.com/nova-ime/nova-windows", NULL, NULL,
                       SW_SHOWNORMAL);
       }
       return 0;

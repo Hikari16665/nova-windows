@@ -64,7 +64,8 @@ std::vector<np::Plugin> choices(const std::vector<np::Plugin>& all,
 
 std::string current_layout(const std::vector<np::Plugin>& all) {
   const std::string id = wtou8(nova::layout());
-  if (id == "zrm" || id == "quanpin" || find(all, id, "shuangpin"))
+  if (id == "zrm" || id == "quanpin" || find(all, id, "shuangpin") ||
+      find(all, id, "table"))
     return id;
   return "zrm";
 }
@@ -81,7 +82,7 @@ bool in_use(const np::Plugin& p,
             const std::string& building_aux) {
   if (!p.usable())
     return false;
-  if (p.type == "shuangpin")
+  if (p.type == "shuangpin" || p.type == "table")
     return current_layout(all) == p.id;
   if (p.type == "aux")
     return current_aux(all) == p.id || building_aux == p.id;

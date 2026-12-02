@@ -663,8 +663,11 @@ void RimeWithWeaselHandler::_ApplyNovaOptions(RimeSessionId session_id) {
   for (const char* legacy : {"flypy", "mspy", "sogou"})
     rime_api->set_option(session_id, legacy, False);
   rime_api->set_property(session_id, "nova_layout", cur.c_str());
+  rime_api->set_property(session_id, "nova_layout_type",
+                         m_nova_layout_type.c_str());
   rime_api->set_property(session_id, "nova_layout_dir",
                          m_nova_layout_dir.c_str());
+  rime_api->set_property(session_id, "nova_dicts", m_nova_dicts.c_str());
   rime_api->set_property(session_id, "nova_plugins_gen",
                          std::to_string(nova::plugins_gen()).c_str());
   for (const auto& t : nova::kToggles)
@@ -704,13 +707,34 @@ void RimeWithWeaselHandler::_NovaResolveLayout() {
     return;
   m_nova_layout_key = key;
   m_nova_layout_dir.clear();
+  m_nova_layout_type.clear();
+  m_nova_dicts.clear();
   m_nova_layout = wtou8(stored);
+
+  const auto builtin = WeaselSharedDataPath() / L"plugins";
+  const auto user = WeaselUserDataPath() / L"plugins";
+  // 词库插件（type: dict）：收集所有启用的目录，每行一个传给 lua/nova_dicts.lua。
+  std::map<std::string, bool> enabled_map;
+  for (const auto& kv : nova::plugin_choices())
+    enabled_map[wtou8(kv.first)] = kv.second;
+  for (const auto& p : nova_plugins::scan(builtin, user)) {
+    if (p.type == "dict" && p.usable() &&
+        nova_plugins::is_enabled(enabled_map, p.id, p.builtin)) {
+      if (!m_nova_dicts.empty())
+        m_nova_dicts += '\n';
+      m_nova_dicts += NovaLuaPath(p.dir);
+    }
+  }
+
   if (stored == L"zrm" || stored == L"quanpin")
     return;
   // 选着的插件没了、文件坏了：用自然码（和 Mac 版 NovaOptions.layout 一样）。
-  const auto plugin = nova_plugins::find_usable(
-      WeaselSharedDataPath() / L"plugins", WeaselUserDataPath() / L"plugins",
-      m_nova_layout, "shuangpin");
+  auto plugin = nova_plugins::find_usable(builtin, user, m_nova_layout, "shuangpin");
+  if (!plugin) {
+    plugin = nova_plugins::find_usable(builtin, user, m_nova_layout, "table");
+    if (plugin)
+      m_nova_layout_type = "table";
+  }
   if (!plugin) {
     LOG(WARNING) << "Nova: layout plugin " << m_nova_layout
                  << " is missing or broken, using zrm.";

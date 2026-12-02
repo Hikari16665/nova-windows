@@ -140,7 +140,9 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   void _NovaResolveLayout();
   std::wstring m_nova_layout_key;
   std::string m_nova_layout = "zrm";
+  std::string m_nova_layout_type;
   std::string m_nova_layout_dir;
+  std::string m_nova_dicts;
   // 设置里的「内嵌候选」（nova-macos#26）：设过就盖住 style/inline_preedit。返回 style 变没变。
   bool _NovaInlineOverride(weasel::UIStyle& style);
   // 「内嵌候选」改了以后，所有会话重新算一遍 inline_preedit。

@@ -46,6 +46,9 @@ inline const Toggle kToggles[] = {
     {ID_NOVA_ASCII_PUNCT, "ascii_punct", L"NovaAsciiPunct"},
     // 中英混输：整串是一个英文词时出英文（lua/nova_english.lua）。默认开。
     {ID_NOVA_ENGLISH, "english", L"NovaEnglish", true},
+    // 双拼简拼（末尾单打声母当简拼）和始终列出最后一个词的备选（默认关）。
+    {ID_NOVA_SP_ABBREV, "sp_abbrev", L"NovaSpAbbrev"},
+    {ID_NOVA_LAST_ALTS, "last_alts", L"NovaLastAlts"},
     // 全拼补全和模糊音只在全拼下生效，都默认关（没设过就是关）。和 Mac 版 NovaOptions.toggles 同名。
     {ID_NOVA_QUANPIN_PARTIAL, "quanpin_partial", L"NovaQuanpinPartial"},
     {ID_NOVA_FUZZY_ZCS, "fuzzy_zcs", L"NovaFuzzyZcs"},

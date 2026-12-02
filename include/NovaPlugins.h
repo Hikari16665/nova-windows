@@ -632,8 +632,8 @@ struct Check {
     if (folder_name && !id.empty() && *folder_name != id)
       errors.push_back(u8"文件夹名 " + *folder_name + u8" 和 id " + id + u8" 不一致");
     const std::string type = m.str("type");
-    if (type != "shuangpin" && type != "aux" && type != "model")
-      errors.push_back(u8"type 只能是 shuangpin | aux | model");
+    if (type != "shuangpin" && type != "aux" && type != "table" && type != "dict" && type != "model")
+      errors.push_back(u8"type 只能是 shuangpin | aux | table | dict | model");
     else if (type == "model")
       errors.push_back(u8"模型插件要等 Nova 1.0.6");
     if (const auto* min_nova = m.get("min_nova")) {
@@ -645,15 +645,23 @@ struct Check {
       if (!valid_file_name(kv.first))
         errors.push_back(u8"文件名 " + kv.first + u8" 不合规（不能有子文件夹）");
     check_files(files);
-    const char* need = type == "shuangpin" ? "keys.tsv" : type == "aux" ? "aux.tsv" : nullptr;
+    const char* need = type == "shuangpin" ? "keys.tsv"
+                     : type == "aux"       ? "aux.tsv"
+                     : type == "table"     ? "table.tsv"
+                     : type == "dict"      ? "words.tsv"
+                                           : nullptr;
     if (need) {
       auto it = files.find(need);
       if (it == files.end())
         errors.push_back(type + u8" 插件要有 " + need);
       else if (type == "shuangpin")
         check_shuangpin(it->second, syllables);
-      else
+      else if (type == "aux")
         check_aux(it->second, base);
+      else if (type == "table")
+        check_table(it->second);
+      else if (type == "dict")
+        check_dict(it->second, syllables);
     }
   }
 
@@ -832,6 +840,121 @@ struct Check {
     if (!chars.empty())
       warnings.push_back(u8"缺码的常用字：" + chars);
   }
+
+  void check_table(const std::string& data) {
+    const std::string max_len_raw = manifest.str("max_code_len", "4");
+    int max_len = 4;
+    if (max_len_raw.size() == 1 && max_len_raw[0] >= '1' && max_len_raw[0] <= '6') {
+      max_len = max_len_raw[0] - '0';
+    } else {
+      errors.push_back(u8"max_code_len 应为 1–6 的整数，现在是 " + max_len_raw);
+    }
+    std::string alphabet = manifest.str("alphabet", "abcdefghijklmnopqrstuvwxy");
+    bool alpha_ok = !alphabet.empty();
+    for (char c : alphabet)
+      alpha_ok = alpha_ok && c >= 'a' && c <= 'z';
+    if (!alpha_ok) {
+      errors.push_back(u8"alphabet 应为非空小写字母，现在是 " + alphabet);
+      alphabet = "abcdefghijklmnopqrstuvwxy";
+    }
+    bool alpha_set[256] = {};
+    for (unsigned char c : alphabet)
+      alpha_set[c] = true;
+    const std::string delimiter = manifest.str("delimiter", ";");
+    if (delimiter.size() != 1 || alpha_set[(unsigned char)delimiter[0]] ||
+        (unsigned char)delimiter[0] < 33 || (unsigned char)delimiter[0] > 126) {
+      errors.push_back(u8"delimiter 应为不在 alphabet 里的单个 ASCII 符号，现在是 " + delimiter);
+    }
+    int count = 0, bad_lines = 0;
+    const auto lines = text_lines(data, "table.tsv", &errors);
+    for (size_t index = 0; index < lines.size(); ++index) {
+      if (lines[index].empty())
+        continue;
+      const std::string n = std::to_string(index + 1);
+      const auto parts = split(lines[index], '\t');
+      if (parts.size() != 2 || parts[0].empty() || parts[1].empty()) {
+        if (++bad_lines <= 5)
+          errors.push_back(u8"table.tsv 第 " + n + u8" 行：应为「编码<Tab>字词」");
+        continue;
+      }
+      const std::string& code = parts[0];
+      bool ok = (int)code.size() <= max_len;
+      for (unsigned char c : code)
+        ok = ok && alpha_set[c];
+      if (!ok) {
+        if (++bad_lines <= 5)
+          errors.push_back(u8"table.tsv 第 " + n + u8" 行：编码 " + code + u8" 超出长度或字母表");
+        continue;
+      }
+      ++count;
+    }
+    if (bad_lines > 5)
+      errors.push_back(u8"table.tsv 另有 " + std::to_string(bad_lines - 5) + u8" 行格式不对");
+    if (count < 100)
+      errors.push_back(u8"table.tsv 词条太少（" + std::to_string(count) + u8" 条，至少 100 条）");
+  }
+
+  void check_dict(const std::string& data, const Syllables* syllables) {
+    int count = 0, bad_lines = 0, unknown_syl = 0;
+    const auto lines = text_lines(data, "words.tsv", &errors);
+    for (size_t index = 0; index < lines.size(); ++index) {
+      const std::string& line = lines[index];
+      if (line.empty() || line[0] == '#')
+        continue;
+      const std::string n = std::to_string(index + 1);
+      const auto parts = split(line, '\t');
+      if ((parts.size() != 2 && parts.size() != 3) || parts[0].empty() || parts[1].empty()) {
+        if (++bad_lines <= 5)
+          errors.push_back(u8"words.tsv 第 " + n + u8" 行：应为「词<Tab>空格分隔拼音[<Tab>权重]」");
+        continue;
+      }
+      if (parts.size() == 3 && !parts[2].empty()) {
+        bool num_ok = true;
+        for (char c : parts[2])
+          num_ok = num_ok && c >= '0' && c <= '9';
+        if (!num_ok) {
+          if (++bad_lines <= 5)
+            errors.push_back(u8"words.tsv 第 " + n + u8" 行：权重应为非负整数，现在是 " + parts[2]);
+          continue;
+        }
+      }
+      const auto syls = split(parts[1], ' ');
+      bool syl_ok = !syls.empty();
+      for (const auto& s : syls) {
+        if (s.empty())
+          syl_ok = false;
+        for (char c : s)
+          syl_ok = syl_ok && c >= 'a' && c <= 'z';
+      }
+      if (!syl_ok) {
+        if (++bad_lines <= 5)
+          errors.push_back(u8"words.tsv 第 " + n + u8" 行：拼音应为空格分隔的小写字母，现在是 " + parts[1]);
+        continue;
+      }
+      const size_t char_count = scalars(parts[0]).size();
+      if (syls.size() != char_count) {
+        if (++bad_lines <= 5)
+          errors.push_back(u8"words.tsv 第 " + n + u8" 行：字数（" + std::to_string(char_count) +
+                           u8"）和音节数（" + std::to_string(syls.size()) + u8"）不符：" + parts[0]);
+        continue;
+      }
+      if (syllables) {
+        bool miss = false;
+        for (const auto& s : syls)
+          if (!syllables->count(s))
+            miss = true;
+        if (miss)
+          ++unknown_syl;
+      }
+      ++count;
+    }
+    if (bad_lines > 5)
+      errors.push_back(u8"words.tsv 另有 " + std::to_string(bad_lines - 5) + u8" 行格式不对");
+    if (count == 0)
+      errors.push_back(u8"words.tsv 没有有效词条");
+    if (unknown_syl > 0)
+      warnings.push_back(u8"有 " + std::to_string(unknown_syl) + u8" 条含非标准音节，加载时会跳过");
+  }
 };
 
 // MARK: - 插件
@@ -856,7 +979,15 @@ struct Plugin {
   // 列表里的唯一键：同 id 的内置、用户插件可能同时列出（用户的有问题时）。
   std::string key() const { return (builtin ? "builtin/" : "user/") + id; }
   std::string type_name() const {
-    return type == "shuangpin" ? u8"双拼方案" : type == "aux" ? u8"辅助码" : type;
+    if (type == "shuangpin")
+      return u8"双拼方案";
+    if (type == "aux")
+      return u8"辅助码";
+    if (type == "table")
+      return u8"形码方案";
+    if (type == "dict")
+      return u8"词库";
+    return type;
   }
 };
 
@@ -864,8 +995,8 @@ struct Plugin {
 inline const std::vector<std::string>& builtin_order() {
   static const std::vector<std::string> v = {
       "zrm",     "flypy",   "mspy",    "sogou",     "abc",        "shouda",      "ziguang",
-      "pyjj",    "guobiao", "lantian", "daniu",     "aux-zrm",    "aux-flypy",   "aux-moqi",
-      "aux-hanxin", "aux-tiger", "aux-wubi", "aux-shouyou", "aux-shyplus", "aux-wx"};
+      "pyjj",    "guobiao", "lantian", "daniu",     "wubi86",     "aux-zrm",     "aux-flypy",
+      "aux-moqi", "aux-hanxin", "aux-tiger", "aux-wubi", "aux-shouyou", "aux-shyplus", "aux-wx"};
   return v;
 }
 
