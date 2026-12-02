@@ -28,15 +28,17 @@ MACOS="${NOVA_MACOS_DIR:-../nova-macos}"
 SS="$MACOS/build-release/Build/Products/Release/Squirrel.app/Contents/SharedSupport"
 UPSTREAM_BASE=f96ed24   # 分叉前的小狼毫提交；之后改过的文件都要拷过去
 
-# 用户名可能带空格，scp 的 user@host 写法不认，所以用临时 ssh 配置给这台机器起个别名
+# 用户名可能带空格，scp 的 user@host 写法不认，所以用临时 ssh 配置给这台机器起个别名。
+# 启用 ControlMaster 复用同一条连接，避免连续几十次 ssh/scp 撞 Windows sshd 的 MaxStartups 被掐断。
 SSHCFG=$(mktemp -t nova-ssh)
-trap 'rm -f "$SSHCFG"' EXIT
-printf 'Host novawin\n  HostName %s\n  User "%s"\n  BatchMode yes\n' "$HOST" "$WUSER" >"$SSHCFG"
+SSHCTL="/tmp/nova-ssh-ctl-$$"
+trap 'ssh -F "$SSHCFG" -O exit novawin >/dev/null 2>&1 || true; rm -f "$SSHCFG" "$SSHCTL"' EXIT
+printf 'Host novawin\n  HostName %s\n  User "%s"\n  BatchMode yes\n  ControlMaster auto\n  ControlPath %s\n  ControlPersist 60\n' "$HOST" "$WUSER" "$SSHCTL" >"$SSHCFG"
 if [ -f ~/.ssh/config ]; then printf 'Include ~/.ssh/config\n' >>"$SSHCFG"; fi
 W=novawin
 wssh() { ssh -F "$SSHCFG" "$W" "$1" 2>&1 | grep -v '^\*\*' || true; }
-wput() { scp -q -F "$SSHCFG" "$@" || { echo "上传失败：$*"; exit 1; }; }
-wget_() { scp -q -F "$SSHCFG" "$W:$1" "$2" || { echo "下载失败：$1"; exit 1; }; }
+wput() { scp -O -q -F "$SSHCFG" "$@" || { echo "上传失败：$*"; exit 1; }; }
+wget_() { scp -O -q -F "$SSHCFG" "$W:$1" "$2" || { echo "下载失败：$1"; exit 1; }; }
 
 [ -f "$SS/build/nova_wx.table.bin" ] || { echo "没有 nova-macos 编好的数据：$SS。先在 nova-macos 运行 scripts/build-nova.sh。"; exit 1; }
 
@@ -44,12 +46,11 @@ if [ -z "${NOVA_SKIP_BUILD:-}" ]; then
   echo "== 拷源码到 Windows"
   files=$( { git diff --name-only "$UPSTREAM_BASE"; git ls-files --others --exclude-standard; } \
     | grep -E '\.(cpp|h|hpp|rc|vcxproj|filters|ico|bat)$' | sort -u)
-  for d in $(for f in $files; do dirname "$f"; done | sort -u); do
-    wssh "if not exist C:\\nova\\nova-windows\\${d//\//\\} mkdir C:\\nova\\nova-windows\\${d//\//\\}" >/dev/null
-  done
-  for f in $files; do
-    [ -f "$f" ] && wput "$f" "$W:C:/nova/nova-windows/$f"
-  done
+  existing=()
+  while IFS= read -r f; do
+    [ -f "$f" ] && existing+=("$f")
+  done <<< "$files"
+  COPYFILE_DISABLE=1 tar -cf - "${existing[@]}" | ssh -F "$SSHCFG" "$W" 'tar -xf - -C C:/nova/nova-windows'
   for f in "$MACOS"/nova-ui/src/*.cc "$MACOS"/nova-ui/src/*.h; do
     [ -f "$f" ] && wput "$f" "$W:C:/nova/nova-macos/nova-ui/src/"
   done
