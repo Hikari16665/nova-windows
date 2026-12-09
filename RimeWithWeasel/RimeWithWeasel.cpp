@@ -40,7 +40,8 @@ static bool FillNovaData(RimeSessionId session_id, NovaData& nova) {
   nova.clear();
   nova.has_tree = NovaProperty(session_id, "nova_tree", 8192, nova.tree);
   nova.has_list = NovaProperty(session_id, "nova_list", 1024, nova.list);
-  if (!nova.has_tree && !nova.has_list) {
+  NovaProperty(session_id, "nova_pending_prefix", 4096, nova.pending_prefix);
+  if (!nova.has_tree && !nova.has_list && nova.pending_prefix.empty()) {
     nova.clear();
     return false;
   }
@@ -392,6 +393,9 @@ bool RimeWithWeaselHandler::_NovaLeftShift(const KeyEvent& keyEvent,
         text = raw;
       if (text.empty())
         text = rime_api->get_input(session_id);
+      std::wstring pending;
+      if (NovaProperty(session_id, "nova_pending_prefix", 4096, pending))
+        m_nova_pending_commit += wtou8(pending);
       m_nova_pending_commit += text;
       rime_api->clear_composition(session_id);
     }
@@ -1245,6 +1249,10 @@ bool RimeWithWeaselHandler::_Respond(WeaselSessionId ipc_id, EatLine eat) {
         if (nova.has_map)
           body.append(L"ctx.nova.qp_map=")
               .append(escape_string(nova.qp_map))
+              .append(L"\n");
+        if (!nova.pending_prefix.empty())
+          body.append(L"ctx.nova.pending_prefix=")
+              .append(escape_string(nova.pending_prefix))
               .append(L"\n");
         if (nova.has_caret)
           body.append(L"ctx.nova.qp_caret=")
