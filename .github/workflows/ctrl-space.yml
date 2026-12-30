@@ -1,0 +1,200 @@
+name: Ctrl-Space Windows test build
+on:
+  push:
+    branches: [codex/windows-ctrl-space-ci]
+permissions:
+  contents: read
+concurrency:
+  group: windows-ctrl-space
+  cancel-in-progress: true
+env:
+  NOVA_ROOT: C:\nova
+  NOVA_APP_VERSION: '1.0.6.3'
+  NOVA_SIGN: '0'
+  NOVA_SKIP_NSIS: '1'
+jobs:
+  windows:
+    timeout-minutes: 60
+    runs-on: windows-2022
+    steps:
+      - name: Disable git autocrlf for patch compatibility
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - name: Checkout nova-windows
+        uses: actions/checkout@v4
+        with:
+          path: nova-windows
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout nova-macos (shared nova-lm / nova-ui)
+        uses: actions/checkout@v4
+        with:
+          repository: nova-ime/nova-macos
+          ref: 1fd649233ccd855f848877092db58dd09ff3b230
+          persist-credentials: false
+          path: nova-macos
+          fetch-depth: 1
+
+      - name: Cache C:\nova pinned dependencies (Boost, ggml, librime deps)
+        uses: actions/cache@v4
+        with:
+          path: |
+            C:\nova\dl
+            C:\nova\tools
+            C:\nova\deps
+            C:\nova\ggml-install
+          key: nova-win-deps-v1-${{ hashFiles('nova-windows/nova/win-setup/versions.bat') }}
+
+      - name: Stage repositories into C:\nova
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:NOVA_ROOT" | Out-Null
+          cmd /c mklink /J "$env:NOVA_ROOT\nova-windows" "$PWD\nova-windows"
+          cmd /c mklink /J "$env:NOVA_ROOT\nova-macos" "$PWD\nova-macos"
+
+      - name: Compile the x64 service and both TSF DLLs
+        shell: cmd
+        run: |
+          call "%NOVA_ROOT%\nova-windows\nova\win-setup\setup.bat"
+          if errorlevel 1 exit /b 1
+      - name: Verify and export native binaries
+        shell: pwsh
+        run: |
+          $src = "$env:NOVA_ROOT\nova-windows\output"
+          New-Item -ItemType Directory -Path binaries | Out-Null
+          foreach ($item in @("weasel.dll", "weaselx64.dll", "NovaServer.exe", "rime.dll", "rime_deployer.exe", "WeaselSetup.exe", "WeaselDeployer.exe", "NovaPlugins.exe", "ggml.dll", "ggml-base.dll", "ggml-cpu-*.dll")) {
+            Copy-Item "$src\$item" binaries -ErrorAction Stop
+          }
+          Get-ChildItem binaries | Get-FileHash -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nova-windows-ctrl-space-binaries-unsigned
+          path: binaries/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare dictionary, built-in plugins, and Nova-1 model
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Ensure python3 resolves to actions/setup-python instead of the WindowsApps stub,
+          # and provide POSIX shims for shasum / unzip on Windows Git Bash (use cygpath so D: doesn't split PATH).
+          SHIM_DIR="$(cygpath -u "$RUNNER_TEMP")/pybin"
+          mkdir -p "$SHIM_DIR"
+          PY_EXE="$(command -v python)"
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$PY_EXE" > "$SHIM_DIR/python3"
+          chmod +x "$SHIM_DIR/python3"
+          cat > "$SHIM_DIR/shasum" <<'EOF'
+          #!/bin/sh
+          if [ "${1:-}" = "-a" ] && [ "${2:-}" = "256" ]; then
+            shift 2
+          fi
+          exec sha256sum "$@"
+          EOF
+          chmod +x "$SHIM_DIR/shasum"
+          cat > "$SHIM_DIR/unzip" <<'EOF'
+          #!/bin/sh
+          dest="."
+          archive=""
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -q|-o) shift ;;
+              -d) dest="$2"; shift 2 ;;
+              *) archive="$1"; shift ;;
+            esac
+          done
+          exec python3 -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$archive" "$dest"
+          EOF
+          chmod +x "$SHIM_DIR/unzip"
+          export PATH="$SHIM_DIR:$PATH"
+          python3 --version
+          command -v shasum unzip
+
+          cd nova-macos
+          bash scripts/wanxiang/setup-wanxiang.sh
+          bash scripts/fetch-model.sh
+
+          D="../nova-windows/output/nova-data"
+          rm -rf "$D"
+          mkdir -p "$D/lua" "$D/nova_lm" "$D/nova_aux" "$D/nova_themes" "$D/en_dicts"
+
+          PRELUDE_SHA="cdda3e9a58eb8e980004c69daecd7692df48c02b"
+          curl -fsSL --retry 3 -o "$D/punctuation.yaml" "https://raw.githubusercontent.com/rime/rime-prelude/${PRELUDE_SHA}/punctuation.yaml"
+          curl -fsSL --retry 3 -o "$D/key_bindings.yaml" "https://raw.githubusercontent.com/rime/rime-prelude/${PRELUDE_SHA}/key_bindings.yaml"
+
+          cp nova-schema/nova.schema.yaml nova-schema/default.yaml \
+             nova-schema/symbols.yaml nova-schema/symbols.custom.yaml \
+             nova-schema/nova_lexicon.txt nova-schema/nova_quanpin.txt nova-schema/nova_rare.txt nova-schema/nova_word_readings.txt \
+             .scratch/wanxiang/nova_wx.dict.yaml .scratch/wanxiang/nova_wx_jp.dict.yaml \
+             "$D/"
+          cp nova-schema/lua/*.lua "$D/lua/"
+          cp nova-schema/en_dicts/*.dict.yaml "$D/en_dicts/"
+          cp nova-ui/themes/*.yaml "$D/nova_themes/"
+          cp .scratch/wanxiang/aux/nova_wx.base.txt "$D/nova_aux/nova_wx.base.txt"
+
+          cp -R plugins "$D/plugins"
+          for x in zrm flypy moqi; do
+            cp ".scratch/wanxiang/aux/nova_aux_${x}.txt" "$D/plugins/aux-${x}/codes.tsv"
+          done
+          python3 -X utf8 -I -B scripts/novaplugin.py seal "$D"/plugins/aux-*
+          python3 -X utf8 -I -B scripts/novaplugin.py check "$D"/plugins/* \
+            --quanpin nova-schema/nova_quanpin.txt \
+            --base .scratch/wanxiang/aux/nova_wx.base.txt
+
+          cp nova-lm/model/gpt2.gguf nova-lm/model/charmap.tsv "$D/nova_lm/"
+          cp ../nova-windows/output/data/weasel.yaml ../nova-windows/nova/help.html "$D/"
+          cp ../nova-windows/LICENSE.txt ../nova-windows/output/LICENSE.txt
+          cp ../nova-windows/WeaselSetup/WeaselLanguageProfile.ps1 ../nova-windows/output/WeaselLanguageProfile.ps1
+
+      - name: Precompile Rime dictionaries on Windows
+        shell: pwsh
+        run: |
+          $out = "$PWD\nova-windows\output"
+          $data = "$out\nova-data"
+          $env:PATH = "$out;$env:PATH"
+          & "$out\rime_deployer.exe" --build "$data" "$data"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "$data\build\nova_wx.table.bin")) {
+            Write-Error "Missing compiled dictionary: $data\build\nova_wx.table.bin"
+            exit 1
+          }
+          Remove-Item -Force -ErrorAction SilentlyContinue `
+            "$data\nova_wx.dict.yaml", "$data\nova_wx_jp.dict.yaml", `
+            "$data\installation.yaml", "$data\user.yaml"
+          Get-ChildItem "$data" -Filter "*.userdb" -Directory | Remove-Item -Recurse -Force
+
+      - name: Ensure NSIS is installed
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
+
+      - name: Build unsigned test installer
+        shell: cmd
+        run: |
+          call "%NOVA_ROOT%\nova-windows\nova\win-setup\pack.bat" "1.0.6.3-ctrlspace.1" "1.0.6.3"
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nova-windows-ctrl-space-installer-unsigned
+          path: nova-windows/output/archives/Nova-*-installer.exe
+          retention-days: 14
+          if-no-files-found: error
+      - name: Tail compiler errors on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem C:\nova\*.log -File | ForEach-Object {
+            Write-Host $_.Name
+            Get-Content $_.FullName -Tail 16
+          }
