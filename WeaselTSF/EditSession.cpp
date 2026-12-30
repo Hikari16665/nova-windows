@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "WeaselTSF.h"
 #include "CandidateList.h"
+#include "LocalSuggestions.h"
 #include "ResponseParser.h"
 
 STDMETHODIMP WeaselTSF::DoEditSession(TfEditCookie ec) {
@@ -22,6 +23,8 @@ STDMETHODIMP WeaselTSF::DoEditSession(TfEditCookie ec) {
 
     _UpdateLanguageBar(_status);
 
+    if (ok && (_status.composing || !commit.empty()))
+      _CancelSuggestion();
     if (ok && _status.composing) {
       _pendingUIContext = context;
       _pendingUIStatus = _status;
@@ -39,11 +42,15 @@ STDMETHODIMP WeaselTSF::DoEditSession(TfEditCookie ec) {
         if (!_IsComposing()) {
           _StartCompositionSync(ec, _pEditSessionContext);
         }
-        _InsertTextSync(ec, _pEditSessionContext, commit);
+        const bool allowPanel = !_cand->HasUILessSink();
+        const bool inserted = _InsertTextSync(ec, _pEditSessionContext, commit);
         _EndCompositionSync(ec, _pEditSessionContext, FALSE,
                             !_status.composing);
         compositionEnded = true;
         _committed = TRUE;
+        if (inserted && allowPanel && !_status.composing &&
+            local_suggestions::chinese(commit))
+          _AfterCommit(ec, _pEditSessionContext, commit);
       } else {
         _committed = FALSE;
       }

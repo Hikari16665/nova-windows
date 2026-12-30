@@ -267,6 +267,7 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
 }
 
 STDMETHODIMP WeaselTSF::OnSetFocus(BOOL fForeground) {
+  _CancelSuggestion();
   try {
     _needSurroundingSync = true;
     _hadExternalEdit = false;
@@ -317,6 +318,7 @@ STDMETHODIMP WeaselTSF::OnTestKeyDown(ITfContext* pContext,
       *pfEaten = TRUE;
       return S_OK;
     }
+    _CancelSuggestion();
     _fTestKeyDownPending = FALSE;
     const bool wasComposing = _status.composing || _IsComposing();
     if (!wasComposing && _needSurroundingSync && wParam >= 'A' &&
@@ -364,6 +366,7 @@ STDMETHODIMP WeaselTSF::OnKeyDown(ITfContext* pContext,
     if (matchedPending) {
       *pfEaten = TRUE;
     } else {
+      _CancelSuggestion();
       const bool wasComposing = _status.composing || _IsComposing();
       if (!wasComposing && _needSurroundingSync && wParam >= 'A' &&
           wParam <= 'Z' &&

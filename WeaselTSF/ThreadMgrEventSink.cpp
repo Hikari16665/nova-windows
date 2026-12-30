@@ -12,6 +12,7 @@ STDMETHODIMP WeaselTSF::OnUninitDocumentMgr(ITfDocumentMgr* pDocMgr) {
 STDMETHODIMP WeaselTSF::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
                                    ITfDocumentMgr* pDocMgrPrevFocus) {
   if (pDocMgrFocus != pDocMgrPrevFocus) {
+    _CancelSuggestion();
     _needSurroundingSync = true;
     _hadExternalEdit = false;
     _focusResetPending = true;
@@ -55,10 +56,12 @@ STDMETHODIMP WeaselTSF::OnSetFocus(ITfDocumentMgr* pDocMgrFocus,
 }
 
 STDMETHODIMP WeaselTSF::OnPushContext(ITfContext* pContext) {
+  _CancelSuggestion();
   return S_OK;
 }
 
 STDMETHODIMP WeaselTSF::OnPopContext(ITfContext* pContext) {
+  _CancelSuggestion();
   return S_OK;
 }
 

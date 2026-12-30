@@ -5,6 +5,7 @@
 #include <WeaselIPCData.h>
 #include <NovaCapsShift.h>
 
+namespace weasel { class UI; }
 class CCandidateList;
 class CLangBarItemButton;
 class CCompartmentEventSink;
@@ -289,6 +290,15 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   weasel::Client m_client;
   DWORD _activateFlags;
   bool _oopUI = false;
+  static constexpr UINT_PTR kSuggestionTimer = 0x4e50;
+  struct Suggestion;
+  std::shared_ptr<Suggestion> _suggestion;
+  std::shared_ptr<weasel::UI> _suggestionPanel;
+  void _CancelSuggestion() noexcept;
+  bool _SuggestionFocus(ITfContext* context, HWND focus);
+  void _AfterCommit(TfEditCookie ec, ITfContext* context,
+                    const std::wstring& commit) noexcept;
+  void _PollSuggestion() noexcept;
   HWND _syncWnd = nullptr;
   UINT _syncUIMsg = 0;
 

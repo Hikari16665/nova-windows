@@ -227,6 +227,7 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   return S_OK;
 }
 STDMETHODIMP WeaselTSF::OnKillThreadFocus() {
+  _CancelSuggestion();
   try {
     _AbortComposition();
   } catch (...) {
@@ -328,6 +329,10 @@ LRESULT CALLBACK WeaselTSF::_SyncWndProc(HWND hwnd,
       ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
       return ::DefWindowProcW(hwnd, uMsg, wParam, lParam);
     }
+    if (self && uMsg == WM_TIMER && wParam == kSuggestionTimer) {
+      self->_PollSuggestion();
+      return 0;
+    }
     if (self && uMsg == kReopenKeyboard) {
       self->_ReopenKeyboard();
       return 0;
@@ -394,6 +399,8 @@ void WeaselTSF::_InitOutOfProcessUI() {
 }
 
 void WeaselTSF::_UninitOutOfProcessUI() {
+  _CancelSuggestion();
+  _suggestionPanel.reset();
   _oopUI = false;
   m_client.SetOutOfProcessUI(false, nullptr);
   if (_cand)

@@ -1,11 +1,11 @@
-name: Nova Windows beta.14 Vulkan + Ctrl-Space
+name: Nova Windows experimental local suggestions
 on:
   push:
-    branches: [codex/windows-ctrl-space-vulkan]
+    branches: [codex/windows-novapred]
 permissions:
   contents: read
 concurrency:
-  group: windows-ctrl-space-vulkan-queue-v2
+  group: windows-novapred-queue-v2
   cancel-in-progress: true
 env:
   NOVA_ROOT: C:\nova
@@ -102,7 +102,7 @@ jobs:
           Get-ChildItem binaries -File -Recurse | Get-FileHash -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
-          name: nova-windows-vulkan-binaries-unsigned
+          name: nova-windows-suggestions-binaries-unsigned
           path: binaries/
           retention-days: 14
           if-no-files-found: error
@@ -229,11 +229,11 @@ jobs:
       - name: Build unsigned test installer
         shell: cmd
         run: |
-          call "%NOVA_ROOT%\nova-windows\nova\win-setup\pack.bat" "1.0.6.3-beta.14-vulkan.2" "1.0.6.3"
+          call "%NOVA_ROOT%\nova-windows\nova\win-setup\pack.bat" "1.0.6.3-beta.14-pred.1" "1.0.6.3"
           if errorlevel 1 exit /b 1
       - uses: actions/upload-artifact@v4
         with:
-          name: nova-windows-vulkan-installer-unsigned
+          name: nova-windows-suggestions-installer-unsigned
           path: nova-windows/output/archives/Nova-*-installer.exe
           retention-days: 14
           if-no-files-found: error
@@ -271,7 +271,7 @@ jobs:
       - name: Download this run's test build
         uses: actions/download-artifact@v4
         with:
-          name: nova-windows-vulkan-installer-unsigned
+          name: nova-windows-suggestions-installer-unsigned
           path: package
       - name: Locate unsigned installer
         shell: pwsh

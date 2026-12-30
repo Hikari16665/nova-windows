@@ -465,6 +465,7 @@
       <CompileAsManaged Condition="'$(Configuration)|$(Platform)'=='Release|ARM'">false</CompileAsManaged>
     </ClCompile>
     <ClCompile Include="EditSession.cpp" />
+    <ClCompile Include="LocalSuggestions.cpp" />
     <ClCompile Include="EnumDisplayAttributeInfo.cpp" />
     <ClCompile Include="Globals.cpp" />
     <ClCompile Include="KeyEvent.cpp" />
@@ -492,6 +493,7 @@
     <ClInclude Include="ctffunc.h" />
     <ClInclude Include="DisplayAttributeInfo.h" />
     <ClInclude Include="EditSession.h" />
+    <ClInclude Include="LocalSuggestions.h" />
     <ClInclude Include="EnumDisplayAttributeInfo.h" />
     <ClInclude Include="Globals.h" />
     <ClInclude Include="LanguageBar.h" />

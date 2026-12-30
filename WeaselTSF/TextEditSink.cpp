@@ -65,6 +65,7 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
     if (_inDoEditSession || _justFinishedSelfEdit) {
       _justFinishedSelfEdit = false;
     } else {
+      _CancelSuggestion();
       _needSurroundingSync = true;
       _hadExternalEdit = true;
     }
@@ -75,6 +76,8 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
 STDMETHODIMP WeaselTSF::OnLayoutChange(ITfContext* pContext,
                                        TfLayoutCode lcode,
                                        ITfContextView* pContextView) {
+  if (lcode == TF_LC_DESTROY)
+    _CancelSuggestion();
   if (!_IsComposing())
     return S_OK;
 
