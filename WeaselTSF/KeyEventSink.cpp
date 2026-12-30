@@ -113,7 +113,7 @@ void WeaselTSF::_NovaCapsShiftAfterKey(WPARAM wParam, LPARAM lParam) {
 }
 
 void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
-  // In-process hosts do not have the message-only sync window.
+  // Fallback for hosts that could not create or pump the message-only window.
   if (_reopenPending && wParam == VK_CONTROL)
     _ReopenKeyboard();
   // when _IsKeyboardDisabled don't eat the key,
