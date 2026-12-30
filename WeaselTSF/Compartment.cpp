@@ -234,6 +234,7 @@ BOOL WeaselTSF::_InitCompartment() {
 }
 
 void WeaselTSF::_UninitCompartment() {
+  _reopenPending = false;
   if (_pKeyboardCompartmentSink) {
     _pKeyboardCompartmentSink->_Unadvise();
     _pKeyboardCompartmentSink = NULL;
@@ -242,6 +243,26 @@ void WeaselTSF::_UninitCompartment() {
     _pConvertionCompartmentSink->_Unadvise();
     _pConvertionCompartmentSink = NULL;
   }
+}
+
+// A host can reject a nested SetValue while notifying the compartment sink.
+// Restore the open state without turning the retry into a second mode switch.
+void WeaselTSF::_ReopenKeyboard() {
+  if (!_reopenPending || _inCompartmentUpdate || !_pThreadMgr)
+    return;
+  if (_isToOpenClose) {
+    _reopenPending = false;
+    return;
+  }
+  DWORD open = 0;
+  if (_GetCompartmentDWORD(open, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE) != S_OK)
+    return;
+  if (!open) {
+    _inCompartmentUpdate = true;
+    _SetKeyboardOpen(TRUE);
+    _inCompartmentUpdate = false;
+  }
+  _reopenPending = !_IsKeyboardOpen();
 }
 
 HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
@@ -258,24 +279,42 @@ HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
         _EnableLanguageBar(isOpen);
         _UpdateLanguageBar(_status);
       } else {
-        // Only toggle ascii_mode on an actual open->closed request (e.g.
-        // Ctrl+Space); ignore spurious OPENCLOSE=TRUE writes from apps like
-        // gVim (#1899, #1681).
-        BOOL isOpen = _IsKeyboardOpen();
-        if (!isOpen) {
+        DWORD open = 0;
+        if (_GetCompartmentDWORD(open, guidCompartment) != S_OK)
+          return S_OK;
+        if (open) {
+          // Apps such as gVim write TRUE unconditionally (#1899, #1681).
+          _reopenPending = false;
+          return S_OK;
+        }
+        const bool duplicate = _reopenPending;
+        _reopenPending = true;
+        _ReopenKeyboard();
+        if (_reopenPending && _syncWnd)
+          ::PostMessageW(_syncWnd, kReopenKeyboard, 0, 0);
+        if (duplicate || !_EnsureServerConnected())
+          return S_OK;
+        if (_pLangBarButton && _pLangBarButton->IsLangBarDisabled())
+          _EnableLanguageBar(true);
+
+        // The TSF cache may predate a tray command or another client. A set
+        // based on that stale bit would leave the first Ctrl+Space a no-op.
+        if (m_client.NovaAction(weasel::NOVA_ACT_TOGGLE_ASCII, 0)) {
+          weasel::ResponseParser parser(nullptr, nullptr, &_status);
+          if (!m_client.GetResponseData(std::ref(parser)))
+            return S_OK;
+        } else if (m_client.Echo()) {
+          // An older running NovaServer does not know this action yet.
           _status.ascii_mode = !_status.ascii_mode;
-          _inCompartmentUpdate = true;
-          _SetKeyboardOpen(true);
-          _inCompartmentUpdate = false;
-          if (_pLangBarButton && _pLangBarButton->IsLangBarDisabled())
-            _EnableLanguageBar(true);
           _HandleLangBarMenuSelect(_status.ascii_mode
                                        ? ID_WEASELTRAY_ENABLE_ASCII
                                        : ID_WEASELTRAY_DISABLE_ASCII);
-          if (_pEditSessionContext)
-            m_client.ClearComposition();
-          _UpdateLanguageBar(_status);
+        } else {
+          return S_OK;
         }
+        if (_pEditSessionContext)
+          m_client.ClearComposition();
+        _UpdateLanguageBar(_status);
       }
     } else if (IsEqualGUID(guidCompartment,
                            GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION)) {

@@ -213,6 +213,7 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
     RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Nova",
                       L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
     _isToOpenClose = (_ToggleImeOnOpenClose == L"yes");
+    _ReopenKeyboard();
     if (m_client.Echo()) {
       m_client.ProcessKeyEvent(0);
       weasel::ResponseParser parser(NULL, NULL, &_status, NULL,
@@ -326,6 +327,10 @@ LRESULT CALLBACK WeaselTSF::_SyncWndProc(HWND hwnd,
     if (uMsg == WM_NCDESTROY) {
       ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
       return ::DefWindowProcW(hwnd, uMsg, wParam, lParam);
+    }
+    if (self && uMsg == kReopenKeyboard) {
+      self->_ReopenKeyboard();
+      return 0;
     }
     if (self && self->_syncUIMsg && uMsg == self->_syncUIMsg) {
       self->_OnServerSyncUI();
