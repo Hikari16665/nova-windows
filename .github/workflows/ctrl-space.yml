@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: windows-ctrl-space-vulkan
+  group: windows-ctrl-space-vulkan-queue-v2
   cancel-in-progress: true
 env:
   NOVA_ROOT: C:\nova
@@ -49,7 +49,8 @@ jobs:
             C:\nova\tools
             C:\nova\deps
             C:\nova\ggml-install
-          key: nova-win-vk1.4.370-beta14-ort1.23.2-${{ hashFiles('nova-windows/nova/win-setup/versions.bat') }}
+          key: nova-win-vk1.4.370-beta14-ort1.23.2-${{ hashFiles('nova-windows/nova/win-setup/versions.bat') }}-${{ hashFiles('nova-windows/nova/win-setup/patches/ggml-vulkan-queue.patch') }}
+          restore-keys: nova-win-vk1.4.370-beta14-ort1.23.2-${{ hashFiles('nova-windows/nova/win-setup/versions.bat') }}
 
       - name: Stage repositories into C:\nova
         shell: pwsh
@@ -59,7 +60,7 @@ jobs:
           cmd /c mklink /J "$env:NOVA_ROOT\nova-macos" "$PWD\nova-macos"
 
       - name: Prepare the optional local speech runtime for feature parity
-        if: steps.deps.outputs.cache-hit != 'true'
+        if: steps.deps.outputs.cache-matched-key == ''
         shell: pwsh
         run: |
           curl.exe -fsSL --retry 3 -o ort.zip https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-win-x64-1.23.2.zip
@@ -228,7 +229,7 @@ jobs:
       - name: Build unsigned test installer
         shell: cmd
         run: |
-          call "%NOVA_ROOT%\nova-windows\nova\win-setup\pack.bat" "1.0.6.3-beta.14-vulkan.1" "1.0.6.3"
+          call "%NOVA_ROOT%\nova-windows\nova\win-setup\pack.bat" "1.0.6.3-beta.14-vulkan.2" "1.0.6.3"
           if errorlevel 1 exit /b 1
       - uses: actions/upload-artifact@v4
         with:

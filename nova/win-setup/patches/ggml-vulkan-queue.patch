@@ -1,0 +1,20 @@
+--- a/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -1050,5 +1050,15 @@
+     }
+-
++
+-    h->queue = device->device.getQueue2(queue_info2);
++    // For queues created without flags, vkGetDeviceQueue avoids the
++    // padding-sensitive VkDeviceQueueInfo2 comparison in Wine 11.22.
++    // Flagged queues still require vkGetDeviceQueue2.
++    if (device->has_internally_synchronized_queues) {
++        h->queue = device->device.getQueue2(queue_info2);
++    } else {
++        h->queue = device->device.getQueue(queue_family_index, queue_index);
++    }
++    if (!h->queue) {
++        throw std::runtime_error("Vulkan device returned a null queue");
++    }
+     h->device = device;
+     // Avoid concurrent submissions on NVIDIA due to driver bug.

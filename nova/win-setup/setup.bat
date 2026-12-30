@@ -72,6 +72,12 @@ if not exist "%R%\src\librime\plugins\lua" mklink /j "%R%\src\librime\plugins\lu
 if not exist "%R%\src\librime\plugins\octagram" mklink /j "%R%\src\librime\plugins\octagram" "%R%\src\librime-octagram" >nul || goto fail
 
 echo [setup] == ggml
+if "%NOVA_GGML_VULKAN%"=="1" (
+  git -C "%R%\src\ggml" apply --reverse --check "%~dp0patches\ggml-vulkan-queue.patch" >nul 2>&1 || (
+    git -C "%R%\src\ggml" apply "%~dp0patches\ggml-vulkan-queue.patch" || goto fail
+  )
+  if not exist "%R%\ggml-install\.nova-queue-v2" call :ggml || goto fail
+)
 if not exist "%R%\ggml-install\bin\ggml.dll" call :ggml || goto fail
 if not exist "%R%\ggml-install\bin\ggml.dll" goto fail
 
@@ -176,6 +182,7 @@ if "%NOVA_GGML_VULKAN%"=="1" (
 cmake --build "%R%\src\ggml\build" -j 8 >> "%R%\ggml.log" 2>&1 || (type "%R%\ggml.log" & exit /b 1)
 cmake --install "%R%\src\ggml\build" >> "%R%\ggml.log" 2>&1 || exit /b 1
 > "%R%\ggml-install\.nova-ggml-vulkan" echo %NOVA_GGML_VULKAN%
+if "%NOVA_GGML_VULKAN%"=="1" type nul > "%R%\ggml-install\.nova-queue-v2"
 endlocal
 exit /b 0
 
