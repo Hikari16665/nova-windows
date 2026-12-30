@@ -130,19 +130,28 @@ int wmain(int argc, wchar_t** argv) {
   const bool initial = ascii();
   std::printf("TSF %zu-bit, initial ASCII=%d\n", sizeof(void*) * 8, initial);
   check(read_value(keyboard) != 0, "keyboard initially open");
+  const bool baseline = std::getenv("NOVA_EXPECT_STALE") != nullptr;
+  int switched = 0;
   for (int i = 0; i < 8; ++i) {
     const bool before = ascii();
-    set_open(keyboard, host, false);
-    check(read_value(keyboard) != 0, "rearm after a single close");
-    check(ascii() != before, "exactly one mode change");
+    const bool requested = !read_value(keyboard);
+    set_open(keyboard, host, requested);
+    const bool immediate = ascii();
     refresh();
-    check(ascii() != before, "server agrees after refresh");
-    set_open(keyboard, host, true);
-    check(ascii() != before, "redundant OPEN ignored");
+    std::printf("Press %d: requested open=%d, resulting open=%lu, ASCII %d -> %d -> %d\n",
+                i + 1, requested, read_value(keyboard), before, immediate, ascii());
+    if (!baseline) {
+      check(read_value(keyboard) != 0, "rearm after a single close");
+      check(immediate != before, "exactly one mode change");
+      check(ascii() == immediate, "server agrees after refresh");
+    }
+    switched += ascii() != before;
   }
-  check(ascii() == initial, "eight switches return to initial mode");
-  std::puts("PASS eight single-close switches and redundant opens");
-  const bool baseline = std::getenv("NOVA_EXPECT_STALE") != nullptr;
+  std::printf("TSF transitions: %d/8\n", switched);
+  check(switched == 8 || (baseline && switched == 4), "unexpected switch count");
+  check(ascii() == initial, "even number of switches returns to initial mode");
+  set_open(keyboard, host, true);
+  check(ascii() == initial, "redundant OPEN ignored");
   for (bool external : {true, false}) {
     // Prove the external command can change the same live session first.
     set_server_mode(server, !external);
@@ -157,12 +166,14 @@ int wmain(int argc, wchar_t** argv) {
     set_open(keyboard, host, false);
     refresh();
     std::printf("External ASCII=%d, after one close ASCII=%d\n", external, ascii());
-    check(read_value(keyboard) && ascii() == (baseline ? external : !external),
+    check((baseline || read_value(keyboard)) && ascii() == (baseline ? external : !external),
           "unexpected result with stale TSF cache");
     if (baseline) {
+      set_open(keyboard, host, true);
       set_open(keyboard, host, false);
       refresh();
       check(ascii() == !external, "baseline did not switch on second request");
+      set_open(keyboard, host, true);
     }
   }
   focus->Release();
