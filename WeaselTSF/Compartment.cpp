@@ -245,8 +245,8 @@ void WeaselTSF::_UninitCompartment() {
   }
 }
 
-// A host can reject a nested SetValue while notifying the compartment sink.
-// Restore the open state without turning the retry into a second mode switch.
+// ITfCompartment::SetValue returns E_UNEXPECTED inside OnChange. Reopen
+// on the owning thread after notification, without toggling ASCII again.
 void WeaselTSF::_ReopenKeyboard() {
   if (!_reopenPending || _inCompartmentUpdate || !_pThreadMgr)
     return;
@@ -257,12 +257,10 @@ void WeaselTSF::_ReopenKeyboard() {
   DWORD open = 0;
   if (_GetCompartmentDWORD(open, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE) != S_OK)
     return;
-  if (!open) {
-    _inCompartmentUpdate = true;
-    _SetKeyboardOpen(TRUE);
-    _inCompartmentUpdate = false;
-  }
-  _reopenPending = !_IsKeyboardOpen();
+  // A successful write may synchronously notify us with OPEN. That
+  // notification only acknowledges the request and never switches mode.
+  if (open || SUCCEEDED(_SetKeyboardOpen(TRUE)))
+    _reopenPending = false;
 }
 
 HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
@@ -287,12 +285,12 @@ HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
           _reopenPending = false;
           return S_OK;
         }
-        const bool duplicate = _reopenPending;
+        if (_reopenPending)
+          return S_OK;
         _reopenPending = true;
-        _ReopenKeyboard();
-        if (_reopenPending && _syncWnd)
+        if (_syncWnd)
           ::PostMessageW(_syncWnd, kReopenKeyboard, 0, 0);
-        if (duplicate || !_EnsureServerConnected())
+        if (!_EnsureServerConnected())
           return S_OK;
         if (_pLangBarButton && _pLangBarButton->IsLangBarDisabled())
           _EnableLanguageBar(true);
