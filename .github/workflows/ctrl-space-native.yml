@@ -1,0 +1,64 @@
+name: Nova native TSF regression
+on:
+  push:
+    branches: [codex/windows-ctrl-space-native]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  tsf:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build native TSF harness
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%v in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%v"
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cl /nologo /EHsc /std:c++17 /utf-8 /W4 /DUNICODE /D_UNICODE nova\tests\ctrl_space_tsf.cpp /Fe:check64.exe ole32.lib oleaut32.lib uuid.lib user32.lib
+          if errorlevel 1 exit /b 1
+      - name: Build 32-bit harness
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%v in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%v"
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x86
+          cl /nologo /EHsc /std:c++17 /utf-8 /W4 /DUNICODE /D_UNICODE nova\tests\ctrl_space_tsf.cpp /Fe:check32.exe ole32.lib oleaut32.lib uuid.lib user32.lib
+          if errorlevel 1 exit /b 1
+      - name: Fetch reference build and verify the upstream digest
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 -o original.exe "https://github.com/nova-ime/nova-windows/releases/download/v1.0.6.3-beta.12/Nova-1.0.6.3-beta.12-installer.exe"
+          if ((Get-FileHash original.exe).Hash -ne '1fc7d24e47a8b38af5a6ef59015d5dae11ad566618583e04d19bc8b2681316ae') { throw 'Unexpected upstream package' }
+      - name: Exercise live compartments on a disposable runner
+        shell: pwsh
+        env:
+          NOVA_TEST_ISOLATED: 1
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (Get-Process NovaServer -ErrorAction SilentlyContinue) { throw 'Must use a clean runner' }
+          foreach ($build in @('original')) {
+            7z x -y "$build.exe" "-o$build" | Select-Object -Last 8
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot extract installer' }
+            $root = (Get-ChildItem "$build" -Recurse -Filter NovaServer.exe | Select-Object -First 1).Directory.FullName
+            if (-not $root) { throw 'Missing NovaServer' }
+            Get-ChildItem $root | Select-Object Name,Length | Format-Table
+            if (!(Test-Path "$root\data\build\nova_wx.table.bin")) { throw 'Missing precompiled dictionary' }
+            if ($build -eq 'original') { $env:NOVA_EXPECT_STALE='1' } else { Remove-Item Env:NOVA_EXPECT_STALE -ErrorAction SilentlyContinue }
+            $env:APPDATA = "$env:RUNNER_TEMP\profile-$build"
+            New-Item -ItemType Directory -Force -Path "$env:APPDATA\Nova" | Out-Null
+            $server = Start-Process -FilePath "$root\NovaServer.exe" -WorkingDirectory "$root" -PassThru
+            try {
+              Start-Sleep -Seconds 6
+              if ($server.HasExited) { throw "Server terminated ($($server.ExitCode))" }
+              foreach ($bits in 64,32) {
+                Write-Host "$build / $bits"
+                & ".\check$bits.exe" "$root"
+                if ($LASTEXITCODE -ne 0) { throw "TSF failed ($LASTEXITCODE)" }
+              }
+            } finally {
+              if (!$server.HasExited) { Stop-Process -Id $server.Id -Force }
+            }
+          }
