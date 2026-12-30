@@ -6,6 +6,7 @@
 #include <ole2.h>
 #include <msctf.h>
 #include <ctffunc.h>
+#include "ctrl_space_test_host.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -113,7 +114,8 @@ int wmain(int argc, wchar_t** argv) {
   checked(factory->CreateInstance(nullptr, IID_ITfTextInputProcessor,
                                   reinterpret_cast<void**>(&tip)), "create Nova TIP");
   factory->Release();
-  checked(tip->Activate(manager, service), "activate Nova TIP");
+  TestHost test_host(manager);
+  checked(tip->Activate(&test_host, service), "activate Nova TIP");
   ITfThreadFocusSink* focus = nullptr;
   checked(tip->QueryInterface(IID_ITfThreadFocusSink, reinterpret_cast<void**>(&focus)),
           "thread focus sink");
