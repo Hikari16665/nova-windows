@@ -137,6 +137,8 @@ int wmain(int argc, wchar_t** argv) {
     const bool requested = !read_value(keyboard);
     set_open(keyboard, host, requested);
     const bool immediate = ascii();
+    if (!baseline)
+      check(read_value(keyboard) != 0, "rearm before any focus refresh");
     refresh();
     std::printf("Press %d: requested open=%d, resulting open=%lu, ASCII %d -> %d -> %d\n",
                 i + 1, requested, read_value(keyboard), before, immediate, ascii());
@@ -152,6 +154,18 @@ int wmain(int argc, wchar_t** argv) {
   check(ascii() == initial, "even number of switches returns to initial mode");
   set_open(keyboard, host, true);
   check(ascii() == initial, "redundant OPEN ignored");
+  if (!baseline) {
+    // Avoid a focus/activation refresh between these requests: an active
+    // document should be able to alternate on every shortcut by itself.
+    for (int i = 0; i < 8; ++i) {
+      const bool before = ascii();
+      set_open(keyboard, host, false);
+      check(read_value(keyboard) && ascii() != before, "toggle without refocusing");
+    }
+    refresh();
+    check(ascii() == initial, "uninterrupted toggles agree with server");
+    std::puts("PASS eight further toggles with no focus refresh");
+  }
   for (bool external : {true, false}) {
     // Prove the external command can change the same live session first.
     set_server_mode(server, !external);
@@ -164,6 +178,8 @@ int wmain(int argc, wchar_t** argv) {
     refresh();
     set_server_mode(server, external);  // leave the TSF cache one change behind
     set_open(keyboard, host, false);
+    if (!baseline)
+      check(read_value(keyboard) && ascii() == !external, "immediate stale-cache result");
     refresh();
     std::printf("External ASCII=%d, after one close ASCII=%d\n", external, ascii());
     check((baseline || read_value(keyboard)) && ascii() == (baseline ? external : !external),
