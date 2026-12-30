@@ -1,0 +1,305 @@
+name: Ctrl-Space beta.14 Windows test build
+on:
+  push:
+    branches: [codex/windows-ctrl-space-beta14]
+permissions:
+  contents: read
+concurrency:
+  group: windows-ctrl-space-beta14
+  cancel-in-progress: true
+env:
+  NOVA_ROOT: C:\nova
+  NOVA_APP_VERSION: '1.0.6.3'
+  NOVA_SIGN: '0'
+  NOVA_SKIP_NSIS: '1'
+jobs:
+  windows:
+    timeout-minutes: 60
+    runs-on: windows-2022
+    steps:
+      - name: Disable git autocrlf for patch compatibility
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - name: Checkout nova-windows
+        uses: actions/checkout@v4
+        with:
+          path: nova-windows
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout nova-macos (shared nova-lm / nova-ui)
+        uses: actions/checkout@v4
+        with:
+          repository: nova-ime/nova-macos
+          ref: d808dbcbd71684c85a46ab9ffbe53f52abd691b1
+          persist-credentials: false
+          path: nova-macos
+          fetch-depth: 1
+
+      - name: Cache C:\nova pinned dependencies (Boost, ggml, librime deps)
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            C:\nova\dl
+            C:\nova\tools
+            C:\nova\deps
+            C:\nova\ggml-install
+          key: nova-win-deps-beta14-ort1.23.2-${{ hashFiles('nova-windows/nova/win-setup/versions.bat') }}
+
+      - name: Stage repositories into C:\nova
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:NOVA_ROOT" | Out-Null
+          cmd /c mklink /J "$env:NOVA_ROOT\nova-windows" "$PWD\nova-windows"
+          cmd /c mklink /J "$env:NOVA_ROOT\nova-macos" "$PWD\nova-macos"
+
+      - name: Prepare the optional local speech runtime for feature parity
+        if: steps.deps.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 -o ort.zip https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-win-x64-1.23.2.zip
+          if ((Get-FileHash ort.zip).Hash -ne '0b38df9af21834e41e73d602d90db5cb06dbd1ca618948b8f1d66d607ac9f3cd') { throw 'Unexpected ORT package' }
+          Expand-Archive ort.zip -DestinationPath "$env:NOVA_ROOT\deps"
+          Rename-Item "$env:NOVA_ROOT\deps\onnxruntime-win-x64-1.23.2" onnxruntime
+      - name: Compile the x64 service and both TSF DLLs
+        shell: cmd
+        run: |
+          call "%NOVA_ROOT%\nova-windows\nova\win-setup\setup.bat"
+          if errorlevel 1 exit /b 1
+      - name: Verify and export native binaries
+        shell: pwsh
+        run: |
+          $src = "$env:NOVA_ROOT\nova-windows\output"
+          New-Item -ItemType Directory -Path binaries | Out-Null
+          foreach ($item in @("weasel.dll", "weaselx64.dll", "NovaServer.exe", "rime.dll", "rime_deployer.exe", "WeaselSetup.exe", "WeaselDeployer.exe", "NovaPlugins.exe", "NovaSkinRenderer.dll", "NovaVoice.exe", "NovaVoiceEngine.exe", "onnxruntime.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu-*.dll")) {
+            Copy-Item "$src\$item" binaries -ErrorAction Stop
+          }
+          Get-ChildItem binaries | Get-FileHash -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nova-windows-ctrl-space-binaries-unsigned
+          path: binaries/
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/cache/save@v4
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: |
+            C:\nova\dl
+            C:\nova\tools
+            C:\nova\deps
+            C:\nova\ggml-install
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare dictionary, built-in plugins, and Nova-1 model
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Ensure python3 resolves to actions/setup-python instead of the WindowsApps stub,
+          # and provide POSIX shims for shasum / unzip on Windows Git Bash (use cygpath so D: doesn't split PATH).
+          SHIM_DIR="$(cygpath -u "$RUNNER_TEMP")/pybin"
+          mkdir -p "$SHIM_DIR"
+          PY_EXE="$(command -v python)"
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$PY_EXE" > "$SHIM_DIR/python3"
+          chmod +x "$SHIM_DIR/python3"
+          cat > "$SHIM_DIR/shasum" <<'EOF'
+          #!/bin/sh
+          if [ "${1:-}" = "-a" ] && [ "${2:-}" = "256" ]; then
+            shift 2
+          fi
+          exec sha256sum "$@"
+          EOF
+          chmod +x "$SHIM_DIR/shasum"
+          cat > "$SHIM_DIR/unzip" <<'EOF'
+          #!/bin/sh
+          dest="."
+          archive=""
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -q|-o) shift ;;
+              -d) dest="$2"; shift 2 ;;
+              *) archive="$1"; shift ;;
+            esac
+          done
+          exec python3 -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$archive" "$dest"
+          EOF
+          chmod +x "$SHIM_DIR/unzip"
+          export PATH="$SHIM_DIR:$PATH"
+          python3 --version
+          command -v shasum unzip
+
+          cd nova-macos
+          bash scripts/wanxiang/setup-wanxiang.sh
+          # /latest now points at a voice pack. The dictionary build expects these two v1 files.
+          NOVA_MODEL_URL=https://github.com/nova-ime/nova-model/releases/download/v1 bash scripts/fetch-model.sh
+          (cd nova-lm/model && sha256sum -c - <<'EOF'
+          b72e0c8728e05454677373c700aba7860c8595c589d73b39683e3de2671708e3  gpt2.gguf
+          dd2acac0bbf15361653be94d6fe74736f38ed365702b1d7b799167b3366e77a6  charmap.tsv
+          EOF
+          )
+
+          D="../nova-windows/output/nova-data"
+          rm -rf "$D"
+          mkdir -p "$D/lua" "$D/nova_lm" "$D/nova_aux" "$D/nova_themes" "$D/en_dicts"
+
+          PRELUDE_SHA="cdda3e9a58eb8e980004c69daecd7692df48c02b"
+          curl -fsSL --retry 3 -o "$D/punctuation.yaml" "https://raw.githubusercontent.com/rime/rime-prelude/${PRELUDE_SHA}/punctuation.yaml"
+          curl -fsSL --retry 3 -o "$D/key_bindings.yaml" "https://raw.githubusercontent.com/rime/rime-prelude/${PRELUDE_SHA}/key_bindings.yaml"
+
+          cp nova-schema/nova.schema.yaml nova-schema/default.yaml \
+             nova-schema/symbols.yaml nova-schema/symbols.custom.yaml \
+             nova-schema/nova_lexicon.txt nova-schema/nova_quanpin.txt nova-schema/nova_rare.txt nova-schema/nova_word_readings.txt \
+             .scratch/wanxiang/nova_wx.dict.yaml .scratch/wanxiang/nova_wx_jp.dict.yaml \
+             "$D/"
+          cp nova-schema/lua/*.lua "$D/lua/"
+          cp nova-schema/en_dicts/*.dict.yaml "$D/en_dicts/"
+          cp nova-ui/themes/*.yaml "$D/nova_themes/"
+          cp .scratch/wanxiang/aux/nova_wx.base.txt "$D/nova_aux/nova_wx.base.txt"
+
+          cp -R plugins "$D/plugins"
+          for x in zrm flypy moqi; do
+            cp ".scratch/wanxiang/aux/nova_aux_${x}.txt" "$D/plugins/aux-${x}/codes.tsv"
+          done
+          python3 -X utf8 -I -B scripts/novaplugin.py seal "$D"/plugins/aux-*
+          python3 -X utf8 -I -B scripts/novaplugin.py check "$D"/plugins/* \
+            --quanpin nova-schema/nova_quanpin.txt \
+            --base .scratch/wanxiang/aux/nova_wx.base.txt
+
+          cp nova-lm/model/gpt2.gguf nova-lm/model/charmap.tsv "$D/nova_lm/"
+          cp ../nova-windows/output/data/weasel.yaml ../nova-windows/nova/help.html "$D/"
+          cp ../nova-windows/LICENSE.txt ../nova-windows/output/LICENSE.txt
+          cp ../nova-windows/WeaselSetup/WeaselLanguageProfile.ps1 ../nova-windows/output/WeaselLanguageProfile.ps1
+
+      - name: Precompile Rime dictionaries on Windows
+        shell: pwsh
+        run: |
+          $out = "$PWD\nova-windows\output"
+          $data = "$out\nova-data"
+          $env:PATH = "$out;$env:PATH"
+          & "$out\rime_deployer.exe" --build "$data" "$data"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "$data\build\nova_wx.table.bin")) {
+            Write-Error "Missing compiled dictionary: $data\build\nova_wx.table.bin"
+            exit 1
+          }
+          Remove-Item -Force -ErrorAction SilentlyContinue `
+            "$data\nova_wx.dict.yaml", "$data\nova_wx_jp.dict.yaml", `
+            "$data\installation.yaml", "$data\user.yaml"
+          Get-ChildItem "$data" -Filter "*.userdb" -Directory | Remove-Item -Recurse -Force
+
+      - name: Ensure NSIS is installed
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
+
+      - name: Build unsigned test installer
+        shell: cmd
+        run: |
+          call "%NOVA_ROOT%\nova-windows\nova\win-setup\pack.bat" "1.0.6.3-beta.14-ctrlspace.2" "1.0.6.3"
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nova-windows-ctrl-space-installer-unsigned
+          path: nova-windows/output/archives/Nova-*-installer.exe
+          retention-days: 14
+          if-no-files-found: error
+      - name: Tail compiler errors on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ChildItem C:\nova\*.log -File | ForEach-Object {
+            Write-Host $_.Name
+            Get-Content $_.FullName -Tail 16
+          }
+
+  native:
+    needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Download this run's test build
+        uses: actions/download-artifact@v4
+        with:
+          name: nova-windows-ctrl-space-installer-unsigned
+          path: package
+      - name: Locate unsigned installer
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem package -Filter '*.exe' -File
+          if (@($exe).Count -ne 1) { throw 'Expected one test installer' }
+          Copy-Item $exe.FullName "$env:RUNNER_TEMP\fixed.exe"
+          Get-FileHash "$env:RUNNER_TEMP\fixed.exe"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build native TSF harness
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%v in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%v"
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cl /nologo /EHsc /std:c++17 /utf-8 /W4 /DUNICODE /D_UNICODE nova\tests\ctrl_space_tsf.cpp /Fe:check64.exe ole32.lib oleaut32.lib uuid.lib user32.lib
+          if errorlevel 1 exit /b 1
+      - name: Build 32-bit harness
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%v in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%v"
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x86
+          cl /nologo /EHsc /std:c++17 /utf-8 /W4 /DUNICODE /D_UNICODE nova\tests\ctrl_space_tsf.cpp /Fe:check32.exe ole32.lib oleaut32.lib uuid.lib user32.lib
+          if errorlevel 1 exit /b 1
+      - name: Fetch reference build and verify the upstream digest
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 -o original.exe "https://github.com/nova-ime/nova-windows/releases/download/v1.0.6.3-beta.14/Nova-1.0.6.3-beta.14-installer.exe"
+          if ((Get-FileHash original.exe).Hash -ne '1e3b2e926523e853fb67e6900fd7f49ffacb8885df178a1869f6ece80809ef5c') { throw 'Unexpected upstream package' }
+      - name: Exercise live compartments on a disposable runner
+        shell: pwsh
+        env:
+          NOVA_TEST_ISOLATED: 1
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (Get-Process NovaServer -ErrorAction SilentlyContinue) { throw 'Must use a clean runner' }
+          Copy-Item "$env:RUNNER_TEMP\fixed.exe" fixed.exe
+          foreach ($build in @('original', 'fixed')) {
+            7z x -y "$build.exe" "-o$build" | Select-Object -Last 8
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot extract installer' }
+            $root = (Get-ChildItem "$build" -Recurse -Filter NovaServer.exe | Select-Object -First 1).Directory.FullName
+            if (-not $root) { throw 'Missing NovaServer' }
+            Get-ChildItem $root | Select-Object Name,Length | Format-Table
+            if (!(Test-Path "$root\data\build\nova_wx.table.bin")) { throw 'Missing precompiled dictionary' }
+            if ($build -eq 'original') { $env:NOVA_EXPECT_STALE='1' } else { Remove-Item Env:NOVA_EXPECT_STALE -ErrorAction SilentlyContinue }
+            $env:APPDATA = "$env:RUNNER_TEMP\profile-$build"
+            New-Item -ItemType Directory -Force -Path "$env:APPDATA\Nova" | Out-Null
+            $server = Start-Process -FilePath "$root\NovaServer.exe" -WorkingDirectory "$root" -PassThru
+            try {
+              Start-Sleep -Seconds 6
+              if ($server.HasExited) { throw "Server terminated ($($server.ExitCode))" }
+              $modes = if ($build -eq 'original') { @(0) } else { @(0,1) }
+              foreach ($mode in $modes) {
+                Write-Host "NovaInProcessUI=$mode"
+                New-Item -Path HKCU:\Software\Nova -Force | Out-Null
+                New-ItemProperty -Path HKCU:\Software\Nova -Name NovaInProcessUI -PropertyType DWord -Value $mode -Force | Out-Null
+                foreach ($bits in 64,32) {
+                  Write-Host "$build / $bits"
+                  & ".\check$bits.exe" "$root"
+                  if ($LASTEXITCODE -ne 0) { throw "TSF failed ($LASTEXITCODE)" }
+                }
+              }
+            } finally {
+              if (!$server.HasExited) { Stop-Process -Id $server.Id -Force; $server.WaitForExit() }
+            }
+          }
