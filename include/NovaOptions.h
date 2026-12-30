@@ -476,10 +476,18 @@ inline void set_auto_fix_chars(DWORD chars) {
                 (chars == 3 || chars == 4 || chars == 6) ? chars : 2);
 }
 
-// 推理后端（默认 cpu，不碰 GPU 驱动）：cpu / vulkan / auto。
+// Vulkan 测试包仅在未保存后端偏好时优先使用 GPU。
+#ifdef NOVA_PREFER_VULKAN
+inline constexpr bool kPreferVulkan = true;
+#else
+inline constexpr bool kPreferVulkan = false;
+#endif
+
 // 环境变量 NOVA_BACKEND 可在单进程内覆盖注册表值。
 inline std::wstring inference_backend() {
   const std::wstring v = reg_string(L"NovaBackend");
+  if (kPreferVulkan && v.empty())
+    return L"vulkan";
   if (v == L"vulkan" || v == L"auto")
     return v;
   return L"cpu";

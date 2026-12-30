@@ -1,17 +1,20 @@
-name: Ctrl-Space beta.14 Windows test build
+name: Nova Windows beta.14 Vulkan + Ctrl-Space
 on:
   push:
-    branches: [codex/windows-ctrl-space-beta14]
+    branches: [codex/windows-ctrl-space-vulkan]
 permissions:
   contents: read
 concurrency:
-  group: windows-ctrl-space-beta14
+  group: windows-ctrl-space-vulkan
   cancel-in-progress: true
 env:
   NOVA_ROOT: C:\nova
   NOVA_APP_VERSION: '1.0.6.3'
   NOVA_SIGN: '0'
   NOVA_SKIP_NSIS: '1'
+  NOVA_GGML_VULKAN: '1'
+  NOVA_PREFER_VULKAN: '1'
+  VULKAN_SDK: C:\VulkanSDK\1.4.370.0
 jobs:
   windows:
     timeout-minutes: 60
@@ -46,7 +49,7 @@ jobs:
             C:\nova\tools
             C:\nova\deps
             C:\nova\ggml-install
-          key: nova-win-deps-beta14-ort1.23.2-${{ hashFiles('nova-windows/nova/win-setup/versions.bat') }}
+          key: nova-win-vk1.4.370-beta14-ort1.23.2-${{ hashFiles('nova-windows/nova/win-setup/versions.bat') }}
 
       - name: Stage repositories into C:\nova
         shell: pwsh
@@ -63,6 +66,19 @@ jobs:
           if ((Get-FileHash ort.zip).Hash -ne '0b38df9af21834e41e73d602d90db5cb06dbd1ca618948b8f1d66d607ac9f3cd') { throw 'Unexpected ORT package' }
           Expand-Archive ort.zip -DestinationPath "$env:NOVA_ROOT\deps"
           Rename-Item "$env:NOVA_ROOT\deps\onnxruntime-win-x64-1.23.2" onnxruntime
+      - name: Install pinned LunarG Vulkan SDK on the runner
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $sdk = "$env:RUNNER_TEMP\vulkansdk.exe"
+          curl.exe -fsSL --retry 3 -o "$sdk" "https://sdk.lunarg.com/sdk/download/1.4.370.0/windows/vulkansdk-windows-X64-1.4.370.0.exe"
+          if ((Get-FileHash $sdk).Hash -ne '05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102') { throw 'Unexpected Vulkan SDK' }
+          $p = Start-Process -FilePath $sdk -ArgumentList @('--root',$env:VULKAN_SDK,'--accept-licenses','--default-answer','--confirm-command','install') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Vulkan SDK exit $($p.ExitCode)" }
+          foreach ($item in 'Bin\glslc.exe','Lib\vulkan-1.lib','Include\vulkan\vulkan.h') {
+            if (!(Test-Path "$env:VULKAN_SDK\$item")) { throw "Missing $item" }
+          }
+          & "$env:VULKAN_SDK\Bin\glslc.exe" --version
       - name: Compile the x64 service and both TSF DLLs
         shell: cmd
         run: |
@@ -76,10 +92,16 @@ jobs:
           foreach ($item in @("weasel.dll", "weaselx64.dll", "NovaServer.exe", "rime.dll", "rime_deployer.exe", "WeaselSetup.exe", "WeaselDeployer.exe", "NovaPlugins.exe", "NovaSkinRenderer.dll", "NovaVoice.exe", "NovaVoiceEngine.exe", "onnxruntime.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu-*.dll")) {
             Copy-Item "$src\$item" binaries -ErrorAction Stop
           }
-          Get-ChildItem binaries | Get-FileHash -Algorithm SHA256
+          $vk = "$src\backends\vulkan\ggml-vulkan.dll"
+          if (!(Test-Path $vk) -or (Get-Item $vk).Length -eq 0) { throw 'Missing Vulkan backend' }
+          if ((Get-Content "$env:NOVA_ROOT\ggml-install\.nova-ggml-vulkan" -Raw).Trim() -ne '1') { throw 'Incorrect ggml backend variant' }
+          New-Item -ItemType Directory -Path binaries\backends\vulkan -Force | Out-Null
+          Copy-Item "$vk" binaries\backends\vulkan
+          Write-Host "Vulkan backend SHA256 $((Get-FileHash $vk).Hash)"
+          Get-ChildItem binaries -File -Recurse | Get-FileHash -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:
-          name: nova-windows-ctrl-space-binaries-unsigned
+          name: nova-windows-vulkan-binaries-unsigned
           path: binaries/
           retention-days: 14
           if-no-files-found: error
@@ -206,14 +228,27 @@ jobs:
       - name: Build unsigned test installer
         shell: cmd
         run: |
-          call "%NOVA_ROOT%\nova-windows\nova\win-setup\pack.bat" "1.0.6.3-beta.14-ctrlspace.2" "1.0.6.3"
+          call "%NOVA_ROOT%\nova-windows\nova\win-setup\pack.bat" "1.0.6.3-beta.14-vulkan.1" "1.0.6.3"
           if errorlevel 1 exit /b 1
       - uses: actions/upload-artifact@v4
         with:
-          name: nova-windows-ctrl-space-installer-unsigned
+          name: nova-windows-vulkan-installer-unsigned
           path: nova-windows/output/archives/Nova-*-installer.exe
           retention-days: 14
           if-no-files-found: error
+      - name: Verify Vulkan DLL and model inside NSIS package
+        shell: pwsh
+        run: |
+          $out = "$env:NOVA_ROOT\nova-windows\output"
+          $installer = (Get-ChildItem "$out\archives\Nova-*-installer.exe").FullName
+          7z x -y "$installer" "-o$env:RUNNER_TEMP\unpacked" -r ggml-vulkan.dll gpt2.gguf | Select-Object -Last 6
+          if ($LASTEXITCODE -ne 0) { throw 'Installer extraction failed' }
+          $dll = (Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter ggml-vulkan.dll).FullName
+          if (!$dll -or !$dll.EndsWith('\backends\vulkan\ggml-vulkan.dll')) { throw 'Wrong Vulkan location' }
+          if ((Get-FileHash $dll).Hash -ne (Get-FileHash "$out\backends\vulkan\ggml-vulkan.dll").Hash) { throw 'Vulkan DLL mismatch' }
+          $model = (Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter gpt2.gguf).FullName
+          if ((Get-FileHash $model).Hash -ne (Get-FileHash "$out\nova-data\nova_lm\gpt2.gguf").Hash) { throw 'Model mismatch' }
+          Write-Host "VULKAN_PACKAGE_OK $dll"
       - name: Tail compiler errors on failure
         if: failure()
         shell: pwsh
@@ -235,7 +270,7 @@ jobs:
       - name: Download this run's test build
         uses: actions/download-artifact@v4
         with:
-          name: nova-windows-ctrl-space-installer-unsigned
+          name: nova-windows-vulkan-installer-unsigned
           path: package
       - name: Locate unsigned installer
         shell: pwsh
@@ -281,6 +316,12 @@ jobs:
             if (-not $root) { throw 'Missing NovaServer' }
             Get-ChildItem $root | Select-Object Name,Length | Format-Table
             if (!(Test-Path "$root\data\build\nova_wx.table.bin")) { throw 'Missing precompiled dictionary' }
+            if ($build -eq 'fixed') {
+              if (!(Test-Path "$root\backends\vulkan\ggml-vulkan.dll")) { throw 'No packaged Vulkan DLL' }
+              Remove-Item Env:NOVA_BACKEND -ErrorAction SilentlyContinue
+              Remove-ItemProperty -Path HKCU:\Software\Nova -Name NovaBackend -ErrorAction SilentlyContinue
+              Remove-Item "$env:TEMP\rime.nova\nova_ui.log" -ErrorAction SilentlyContinue
+            }
             if ($build -eq 'original') { $env:NOVA_EXPECT_STALE='1' } else { Remove-Item Env:NOVA_EXPECT_STALE -ErrorAction SilentlyContinue }
             $env:APPDATA = "$env:RUNNER_TEMP\profile-$build"
             New-Item -ItemType Directory -Force -Path "$env:APPDATA\Nova" | Out-Null
@@ -288,6 +329,11 @@ jobs:
             try {
               Start-Sleep -Seconds 6
               if ($server.HasExited) { throw "Server terminated ($($server.ExitCode))" }
+              if ($build -eq 'fixed') {
+                $backend = Select-String -Path "$env:TEMP\rime.nova\nova_ui.log" -Pattern 'gpu_backend: mode=vulkan (effective=vulkan|fallback=cpu)' | Select-Object -Last 1
+                if (!$backend) { throw 'Fresh install did not request Vulkan' }
+                Write-Host "VULKAN_MODE_OK $($backend.Line)"
+              }
               $modes = if ($build -eq 'original') { @(0) } else { @(0,1) }
               foreach ($mode in $modes) {
                 Write-Host "NovaInProcessUI=$mode"

@@ -1297,7 +1297,8 @@ struct BackendChoice {
 };
 
 constexpr BackendChoice kBackendChoices[] = {
-    {L"cpu", L"igpu", L"CPU（默认，稳定低功耗）"},
+    {L"cpu", L"igpu", nova::kPreferVulkan ? L"CPU（稳定低功耗）"
+                                        : L"CPU（默认，稳定低功耗）"},
     {L"vulkan", L"igpu", L"Vulkan GPU（核显优先，异常自动回退 CPU）"},
     {L"vulkan", L"dgpu", L"Vulkan GPU（独显优先，异常自动回退 CPU）"},
     {L"auto", L"igpu", L"自动（大模型用 Vulkan 核显，小模型用 CPU）"},
@@ -1750,7 +1751,9 @@ void build() {
   g->voice_status = mute(label(kAdvancedPage, L"", x, top + 504, wd, 22));
 
   divider(kAdvancedPage, x, top + 534, wd);
-  label(kAdvancedPage, L"推理后端（可选，默认 CPU）", x, top + 546, wd, 20,
+  label(kAdvancedPage, nova::kPreferVulkan ? L"推理后端（默认 Vulkan）"
+                                         : L"推理后端（可选，默认 CPU）",
+        x, top + 546, wd, 20,
         true);
   g->backend_combo = add(kAdvancedPage, WC_COMBOBOXW, L"",
                          CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | WS_GROUP,

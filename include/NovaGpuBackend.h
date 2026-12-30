@@ -3,7 +3,7 @@
 //
 // Design goals:
 //   - Header-only, zero Vulkan SDK header or import-library link dependency.
-//   - Default mode is "cpu": never loads vulkan-1.dll or ggml-vulkan.dll.
+//   - Explicit CPU mode never loads vulkan-1.dll or ggml-vulkan.dll.
 //   - Never searches %APPDATA%\Nova or any plugin directory.
 //   - Probe uses only vkCreateInstance / vkEnumeratePhysicalDevices /
 //     vkGetPhysicalDeviceProperties (never vkCreateDevice) to avoid waking
@@ -473,8 +473,8 @@ inline BackendConfigResult ConfigureProcessBackend(
   } else {
     const std::wstring reg_mode = nova::inference_backend();
     res.requested_mode = detail::NormalizeMode(detail::WideToUtf8(reg_mode));
-    res.source =
-        (res.requested_mode == "cpu") ? "default/reg" : "reg:NovaBackend";
+    res.source = nova::reg_string(L"NovaBackend").empty() ? "default"
+                                                        : "reg:NovaBackend";
   }
 
   std::string env_dev;
